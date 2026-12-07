@@ -167,7 +167,8 @@ core/   — Kotlin/JVM движок прокси без Android‑зависим
 
 ## Лицензия и благодарности
 
-Проект распространяется под лицензией MIT — см. [LICENSE](LICENSE).
+Автор Android‑приложения — **Nazar Osadchiy** (© 2026). Проект
+распространяется под лицензией MIT — см. [LICENSE](LICENSE).
 
 Протокольное поведение повторяет [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy)
 (MIT); исходный код написан заново. Идея Cloudflare‑фронтинга — из
