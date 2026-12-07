@@ -1,9 +1,13 @@
+# Normalize line endings
 * text=auto eol=lf
 
-*.py text diff=python
-*.spec text linguist-language=Python
+# Windows scripts keep CRLF; Unix script stays LF
+*.bat text eol=crlf
+gradlew text eol=lf
 
-*.toml text
-*.txt text
-
+# Binary assets
+*.jar binary
+*.png binary
+*.apk binary
+*.aab binary
 *.ico binary

@@ -1,27 +1,29 @@
-# Python
-__pycache__/
-*.py[cod]
-*.pyo
-*.egg-info/
-dist/
+# Gradle / Android
+.gradle/
+.kotlin/
 build/
-*.spec.bak
-venv/
-.venv/
-
-# PyInstaller
-*.manifest
-*.log
-
-# IDE
-.vscode/
+local.properties
 .idea/
-*.swp
-*.swo
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
 
-# OS
+# Signing material & secrets
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+.env
+
+# OS / editors
+.DS_Store
 Thumbs.db
 Desktop.ini
-.DS_Store
-
-/icon.icns
+.vscode/
+*.swp
+*.swo
