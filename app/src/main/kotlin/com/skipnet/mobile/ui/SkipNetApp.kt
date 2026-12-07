@@ -43,7 +43,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -416,7 +415,6 @@ private fun DashboardTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         ConnectHero(running, starting, timerText, onToggle)
-        TelegramBanner(running, starting, config.endpoint(), onToggle)
         ConnectionCard(
             config = config,
             showSecret = showSecret,
@@ -558,64 +556,6 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
                     modifier = Modifier.size(70.dp),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TelegramBanner(running: Boolean, starting: Boolean, endpoint: String, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val bg = if (running) {
-        Brush.linearGradient(listOf(Color(0xFF1E9E4A), Color(0xFF25B85E)))
-    } else {
-        Brush.linearGradient(listOf(Card, Card))
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, if (running) White.copy(alpha = 0.12f) else CardBorder, shape)
-            .padding(16.dp),
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, tint = White, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Telegram", color = White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(
-                        endpoint,
-                        color = White.copy(alpha = 0.82f),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    DarkSwitch(checked = running, onChange = { onToggle() }, onBanner = true)
-                    Spacer(Modifier.height(4.dp))
-                    Text(VersionTag, color = White.copy(alpha = 0.7f), fontSize = 10.sp)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                when {
-                    running -> "Включено"
-                    starting -> "Запуск…"
-                    else -> "Выключено"
-                },
-                color = White.copy(alpha = 0.95f),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-            )
         }
     }
 }
@@ -1228,13 +1168,13 @@ private fun DarkTextField(
 }
 
 @Composable
-private fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit, onBanner: Boolean = false) {
+private fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
         onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
             checkedThumbColor = White,
-            checkedTrackColor = if (onBanner) White.copy(alpha = 0.35f) else Green,
+            checkedTrackColor = Green,
             checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = White.copy(alpha = 0.9f),
             uncheckedTrackColor = Color(0xFF2A2A30),
