@@ -65,6 +65,30 @@ cd SkipNetMobile
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
+### Релизная сборка
+
+```powershell
+./gradlew :app:assembleRelease
+```
+
+Без настроенной подписи получится `app-release-unsigned.apk`. Чтобы собрать
+подписанный APK, создайте keystore и файл `keystore.properties` в корне проекта
+(он в `.gitignore`, в репозиторий не попадёт):
+
+```properties
+storeFile=release.jks
+storePassword=...
+keyAlias=skipnet
+keyPassword=...
+```
+
+```powershell
+keytool -genkeypair -v -keystore release.jks -alias skipnet `
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+После этого `assembleRelease` автоматически подпишет APK.
+
 Тесты ядра (включая интеграционный round‑trip к реальному DC2; при отсутствии
 сети тест пропускается):
 
