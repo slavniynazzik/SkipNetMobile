@@ -3,6 +3,7 @@ package com.skipnet.mobile
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.skipnet.mobile.core.CfDomainUpdater
 import com.skipnet.mobile.core.EngineState
 import com.skipnet.mobile.core.EngineStatus
 import com.skipnet.mobile.core.LogLevel
@@ -13,7 +14,11 @@ import com.skipnet.mobile.core.StatsSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.IOException
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class LogEntry(
     val time: Long,
@@ -33,7 +38,13 @@ object ProxyController {
     private const val KEY_TCP = "fallback_tcp"
     private const val KEY_DEBUG = "debug_logs"
     private const val KEY_CF_DOMAINS = "cf_domains"
+    private const val KEY_CF_AUTO = "cf_domains_auto"
+    private const val KEY_CF_AUTO_AT = "cf_domains_updated_at"
     private const val MAX_LOGS = 400
+
+    /** Upstream refreshes its domain list hourly; daily is enough for us. */
+    private const val DOMAIN_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
+    private const val DOMAIN_FETCH_TIMEOUT_MS = 5_000
 
     private lateinit var prefs: SharedPreferences
     private var initialized = false
@@ -51,8 +62,10 @@ object ProxyController {
     private val _startedAt = MutableStateFlow<Long?>(null)
     val startedAt: StateFlow<Long?> = _startedAt.asStateFlow()
 
-    private var engine: ProxyEngine? = null
+    @Volatile private var engine: ProxyEngine? = null
     private var appContext: Context? = null
+    private val domainRefreshLock = Any()
+    private var domainRefreshRunning = false
 
     @Synchronized
     fun init(context: Context) {
@@ -75,13 +88,12 @@ object ProxyController {
         val secret = prefs.getString(KEY_SECRET, null) ?: randomSecret().also {
             prefs.edit().putString(KEY_SECRET, it).apply()
         }
-        val domains = parseDomains(prefs.getString(KEY_CF_DOMAINS, "") ?: "")
         return ProxyConfig(
             port = port,
             secretHex = secret,
             fallbackCf = prefs.getBoolean(KEY_CF, true),
             fallbackTcp = prefs.getBoolean(KEY_TCP, true),
-            cfDomains = domains.ifEmpty { ProxyConfig.DEFAULT_CF_DOMAINS },
+            cfDomains = mergedCfDomains(),
             debugLogs = prefs.getBoolean(KEY_DEBUG, false),
         )
     }
@@ -91,6 +103,65 @@ object ProxyController {
     fun cfDomainsText(): String {
         checkInitialized()
         return prefs.getString(KEY_CF_DOMAINS, "") ?: ""
+    }
+
+    /** Human-readable state of the auto-updated domain list for the settings UI. */
+    fun cfDomainsSummary(): String {
+        checkInitialized()
+        val cached = parseDomains(prefs.getString(KEY_CF_AUTO, "") ?: "")
+        if (cached.isEmpty()) {
+            return "Встроенный список · ${ProxyConfig.DEFAULT_CF_DOMAINS.size} доменов"
+        }
+        val updatedAt = prefs.getLong(KEY_CF_AUTO_AT, 0L)
+        val whenText = if (updatedAt > 0) {
+            SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(updatedAt))
+        } else {
+            "—"
+        }
+        return "GitHub · ${cached.size} доменов · обновлено $whenText"
+    }
+
+    /**
+     * Downloads the current upstream domain list in the background, caches it,
+     * and applies it to the running engine without dropping live connections.
+     * [onDone] is invoked on a background thread.
+     */
+    fun refreshCfDomains(onDone: ((Result<Int>) -> Unit)? = null) {
+        checkInitialized()
+        synchronized(domainRefreshLock) {
+            if (domainRefreshRunning) {
+                onDone?.invoke(Result.failure(IllegalStateException("Обновление уже идёт")))
+                return
+            }
+            domainRefreshRunning = true
+        }
+        Thread({
+            try {
+                val fetched = CfDomainUpdater.fetch(DOMAIN_FETCH_TIMEOUT_MS)
+                if (fetched == null) {
+                    addLog(LogLevel.WARN, "CF-домены: GitHub недоступен, используется кэш")
+                    onDone?.invoke(Result.failure(IOException("Не удалось получить список доменов")))
+                } else {
+                    prefs.edit()
+                        .putString(KEY_CF_AUTO, fetched.joinToString(","))
+                        .putLong(KEY_CF_AUTO_AT, System.currentTimeMillis())
+                        .apply()
+                    val merged = mergedCfDomains()
+                    val runningEngine = engine
+                    if (runningEngine != null) {
+                        runningEngine.updateCfDomains(merged)
+                    } else {
+                        addLog(LogLevel.INFO, "CF-домены обновлены: ${merged.size} шт. (применятся при запуске)")
+                    }
+                    onDone?.invoke(Result.success(fetched.size))
+                }
+            } catch (t: Throwable) {
+                addLog(LogLevel.WARN, "CF-домены: ${t.message ?: t.javaClass.simpleName}")
+                onDone?.invoke(Result.failure(t))
+            } finally {
+                synchronized(domainRefreshLock) { domainRefreshRunning = false }
+            }
+        }, "skipnet-cf-domains").apply { isDaemon = true }.start()
     }
 
     @Synchronized
@@ -117,6 +188,7 @@ object ProxyController {
             _startedAt.value = null
         } else {
             _startedAt.value = System.currentTimeMillis()
+            if (config.fallbackCf) maybeAutoRefreshDomains()
         }
         return ok
     }
@@ -209,6 +281,17 @@ object ProxyController {
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun mergedCfDomains(): List<String> {
+        val custom = parseDomains(prefs.getString(KEY_CF_DOMAINS, "") ?: "")
+        val cached = parseDomains(prefs.getString(KEY_CF_AUTO, "") ?: "")
+        return (custom + cached + ProxyConfig.DEFAULT_CF_DOMAINS).distinct()
+    }
+
+    private fun maybeAutoRefreshDomains() {
+        val age = System.currentTimeMillis() - prefs.getLong(KEY_CF_AUTO_AT, 0L)
+        if (age >= DOMAIN_REFRESH_INTERVAL_MS) refreshCfDomains()
     }
 
     private fun parseDomains(text: String): List<String> {

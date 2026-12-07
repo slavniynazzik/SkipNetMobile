@@ -108,6 +108,19 @@ internal class UpstreamConnector(
     @Volatile private var cfTlsSuccess = 0
     @Volatile private var cfPlainSuccess = 0
 
+    /** Live CF domain list; can be replaced at runtime after a GitHub refresh. */
+    @Volatile private var cfDomains: List<String> = config.cfDomains
+
+    fun updateCfDomains(domains: List<String>) {
+        val cleaned = domains
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (cleaned.isNotEmpty()) cfDomains = cleaned
+    }
+
+    fun domainCount(): Int = cfDomains.size
+
     fun connect(dc: Int, isMedia: Boolean, isTestDc: Boolean): Upstream? {
         val targetIp = config.dcRedirects[dc]
         val path = if (isTestDc) "/apiws_test" else "/apiws"
@@ -137,7 +150,7 @@ internal class UpstreamConnector(
 
         if (config.fallbackCf && !isTestDc) {
             val secure = !config.disableSecure
-            val bases = config.cfDomains.filter { it.isNotBlank() }
+            val bases = cfDomains.filter { it.isNotBlank() }
             val preferred = goodCfBase
             val ordered = if (preferred != null && preferred in bases) {
                 listOf(preferred) + (bases - preferred).shuffled()

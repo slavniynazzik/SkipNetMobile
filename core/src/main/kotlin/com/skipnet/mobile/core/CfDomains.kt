@@ -36,7 +36,26 @@ internal object CfDomains {
         "zaftuzsftqdq.com",
     )
 
+    private val DOMAIN_RE = Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
     fun decoded(): List<String> = SEEDS.map(::decode) + KNOWN_GOOD
+
+    /**
+     * Parses the upstream `cfproxy-domains.txt` format: one encoded `.com`
+     * entry per line, `#` comments allowed. Plain domains are accepted as-is.
+     */
+    fun parse(text: String): List<String> = text
+        .lineSequence()
+        .map { it.substringBefore('#').trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .mapNotNull(::decodeLine)
+        .distinct()
+        .toList()
+
+    private fun decodeLine(line: String): String? {
+        if (!DOMAIN_RE.matches(line)) return null
+        return if (line.endsWith(".com")) decode(line) else line
+    }
 
     /**
      * Fronting domains verified to answer `101 Switching Protocols` for the

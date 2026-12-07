@@ -2,6 +2,8 @@ package com.skipnet.mobile.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -794,6 +796,8 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
     var tcp by remember(config) { mutableStateOf(config.fallbackTcp) }
     var debug by remember(config) { mutableStateOf(config.debugLogs) }
     var cfDomains by remember(config) { mutableStateOf(ProxyController.cfDomainsText()) }
+    var domainStatus by remember { mutableStateOf(ProxyController.cfDomainsSummary()) }
+    var domainsRefreshing by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
 
     Column(
@@ -864,6 +868,51 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
                 color = TextTertiary,
                 style = MaterialTheme.typography.bodySmall,
             )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                domainStatus,
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    if (domainsRefreshing) return@OutlinedButton
+                    domainsRefreshing = true
+                    ProxyController.refreshCfDomains { result ->
+                        Handler(Looper.getMainLooper()).post {
+                            domainsRefreshing = false
+                            domainStatus = ProxyController.cfDomainsSummary()
+                            val message = result.fold(
+                                onSuccess = { count -> "Обновлено: $count доменов" },
+                                onFailure = { "Не удалось обновить список" },
+                            )
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, FieldBorder),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+            ) {
+                if (domainsRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = TextSecondary,
+                    )
+                } else {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(if (domainsRefreshing) "Обновляю…" else "Обновить из GitHub")
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Список обновляется автоматически раз в сутки при запуске прокси.",
+                color = TextTertiary,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         CardBox {
@@ -915,7 +964,7 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
         }
 
         Text(
-            "Fake TLS (ee-секрет) пока не включён. Используйте обычную dd-ссылку.",
+            "Используется обычная dd-ссылка: Telegram подключается к 127.0.0.1, поэтому Fake TLS (ee-секрет) не нужен.",
             color = TextTertiary,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 24.dp),
@@ -1038,9 +1087,9 @@ private fun InfoTab(modifier: Modifier) {
         CardBox {
             SectionTitle("Ограничения")
             Spacer(Modifier.height(10.dp))
-            Bullet("Fake TLS (ee‑секрет) пока не включён — используется dd‑ссылка.")
+            Bullet("Fake TLS (ee‑секрет) не используется: он нужен для внешних прокси, а локальный listener доступен только с этого телефона.")
             Bullet("Нет пула WebSocket‑соединений и HTTP/2 media‑транспорта.")
-            Bullet("Список CF‑доменов встроенный, без автообновления с GitHub.")
+            Bullet("CF‑домены обновляются из GitHub раз в сутки; без сети используется встроенный список.")
         }
 
         CardBox {

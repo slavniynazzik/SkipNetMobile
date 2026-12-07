@@ -65,7 +65,7 @@ class ProxyEngine(
             log.info("SkipNetMobile запущен: ${config.endpoint()}")
             log.info("Ссылка: ${config.telegramLink()}")
             log.info("DC: ${config.dcRedirects.entries.joinToString { "DC${it.key}=${it.value}" }}")
-            log.info("CF fallback: ${if (config.fallbackCf) "вкл" else "выкл"}, TCP fallback: ${if (config.fallbackTcp) "вкл" else "выкл"}")
+            log.info("CF fallback: ${if (config.fallbackCf) "вкл (${config.cfDomains.size} доменов)" else "выкл"}, TCP fallback: ${if (config.fallbackTcp) "вкл" else "выкл"}")
             true
         } catch (t: Throwable) {
             running.set(false)
@@ -97,6 +97,15 @@ class ProxyEngine(
     }
 
     fun statsSnapshot(): StatsSnapshot = stats.snapshot()
+
+    /**
+     * Applies a refreshed Cloudflare domain list to new connections without
+     * tearing down live bridges.
+     */
+    fun updateCfDomains(domains: List<String>) {
+        connector.updateCfDomains(domains)
+        log.info("CF-домены обновлены: ${connector.domainCount()} шт.")
+    }
 
     private fun closeServer() {
         try {
