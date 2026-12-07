@@ -1099,12 +1099,12 @@ private fun InfoTab(modifier: Modifier) {
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
             InfoRow("Версия", VersionTag, mono = true)
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
-            InfoRow("Автор", "Nazar Osadchiy", mono = false)
+            InfoRow("Автор", "slavniynazzik", mono = false)
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
             InfoRow("Лицензия", "MIT", mono = false)
         }
         Text(
-            "© 2026 Nazar Osadchiy",
+            "© 2026 slavniynazzik",
             color = TextTertiary,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.align(Alignment.CenterHorizontally),

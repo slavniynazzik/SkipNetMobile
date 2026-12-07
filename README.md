@@ -176,7 +176,7 @@ core/   — Kotlin/JVM движок прокси без Android‑зависим
 
 ## Лицензия и благодарности
 
-Автор Android‑приложения — **Nazar Osadchiy** (© 2026). Проект
+Автор Android‑приложения — **slavniynazzik** (© 2026). Проект
 распространяется под лицензией MIT — см. [LICENSE](LICENSE).
 
 Протокольное поведение повторяет [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy)

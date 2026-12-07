@@ -1,5 +1,5 @@
 SkipNetMobile
-Copyright (c) 2026 Nazar Osadchiy
+Copyright (c) 2026 slavniynazzik
 
 This project is an independent Kotlin/Android reimplementation of protocol
 behaviour from the MIT-licensed project "tg-ws-proxy" by Flowseal. The original
