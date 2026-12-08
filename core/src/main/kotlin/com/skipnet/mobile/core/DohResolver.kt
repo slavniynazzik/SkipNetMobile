@@ -33,7 +33,7 @@ internal object DohResolver {
         for (base in endpoints) {
             val found = query(base + host, timeoutMs)
             if (found.isNotEmpty()) {
-                if (cache.size > MAX_ENTRIES) cache.clear()
+                if (cache.size >= MAX_ENTRIES) cache.clear()
                 cache[host] = Entry(now + TTL_MS, found)
                 return found
             }

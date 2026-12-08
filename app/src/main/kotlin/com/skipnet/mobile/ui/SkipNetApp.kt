@@ -88,8 +88,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -316,7 +314,14 @@ private fun Header(status: EngineStatus) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("SkipNetMobile", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-            Text("локальный MTProto · WebSocket", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(
+                if (status.state == EngineState.ERROR) status.detail
+                else "локальный MTProto · WebSocket",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (status.state == EngineState.ERROR) Red else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         StatusDot(status.state)
     }
@@ -697,16 +702,17 @@ private fun StatsCard(stats: StatsSnapshot) {
         SectionTitle("Статистика")
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile("Всего", stats.totalConnections.toString(), Modifier.weight(1f))
             StatTile("Активных", stats.activeConnections.toString(), Modifier.weight(1f))
             StatTile("WS", stats.wsConnections.toString(), Modifier.weight(1f))
             StatTile("CF", stats.cfConnections.toString(), Modifier.weight(1f))
-            StatTile("TCP", stats.tcpFallbackConnections.toString(), Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile("TCP", stats.tcpFallbackConnections.toString(), Modifier.weight(1f))
+            StatTile("Ошибок", stats.badHandshakes.toString(), Modifier.weight(1f))
             StatTile("Принято", humanBytes(stats.bytesUp), Modifier.weight(1f))
             StatTile("Отдано", humanBytes(stats.bytesDown), Modifier.weight(1f))
-            StatTile("Ошибок", stats.badHandshakes.toString(), Modifier.weight(1f))
         }
     }
 }
@@ -918,7 +924,11 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
 private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
     val listState = rememberLazyListState()
     LaunchedEffect(logs.size) {
-        if (logs.isNotEmpty()) {
+        if (logs.isEmpty()) return@LaunchedEffect
+        // Auto-scroll only while the user is already near the bottom, so reading
+        // older entries is not interrupted by new log lines.
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        if (lastVisible == -1 || lastVisible >= logs.size - 2) {
             listState.animateScrollToItem(logs.lastIndex)
         }
     }
@@ -929,7 +939,7 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
         ) {
             Text("Журнал", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
             Spacer(Modifier.width(8.dp))
-            Text("${logs.size}/400", color = TextTertiary, style = MaterialTheme.typography.bodySmall)
+            Text("${logs.size}/${ProxyController.MAX_LOGS}", color = TextTertiary, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { ProxyController.clearLogs() }) {
                 Text("Очистить", color = GreenBright)
@@ -1014,7 +1024,7 @@ private fun InfoTab(modifier: Modifier) {
             SectionTitle("Как подключить")
             Spacer(Modifier.height(10.dp))
             Step("1", "Запустите прокси и разрешите уведомление.")
-            Step("2", "Нажмите «В Telegram» и подтвердите добавление прокси.")
+            Step("2", "Нажмите «Открыть в Telegram» и подтвердите добавление прокси.")
             Step("3", "Оставьте приложение в фоне — прокси работает через foreground‑сервис.")
             Spacer(Modifier.height(8.dp))
             Text(
@@ -1138,7 +1148,6 @@ private fun DarkTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true,
     minLines: Int = 1,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     OutlinedTextField(
@@ -1148,7 +1157,6 @@ private fun DarkTextField(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = if (singleLine) 1 else 5,
-        visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(12.dp),

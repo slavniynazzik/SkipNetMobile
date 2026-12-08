@@ -1,6 +1,7 @@
 package com.skipnet.mobile
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
 import com.skipnet.mobile.core.CfDomainUpdater
@@ -40,14 +41,14 @@ object ProxyController {
     private const val KEY_CF_DOMAINS = "cf_domains"
     private const val KEY_CF_AUTO = "cf_domains_auto"
     private const val KEY_CF_AUTO_AT = "cf_domains_updated_at"
-    private const val MAX_LOGS = 400
+    const val MAX_LOGS = 400
 
     /** Upstream refreshes its domain list hourly; daily is enough for us. */
     private const val DOMAIN_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
     private const val DOMAIN_FETCH_TIMEOUT_MS = 5_000
 
     private lateinit var prefs: SharedPreferences
-    private var initialized = false
+    @Volatile private var initialized = false
     private val logLock = Any()
 
     private val _status = MutableStateFlow(EngineStatus())
@@ -97,8 +98,6 @@ object ProxyController {
             debugLogs = prefs.getBoolean(KEY_DEBUG, false),
         )
     }
-
-    fun telegramLink(): String = currentConfig().telegramLink()
 
     fun cfDomainsText(): String {
         checkInitialized()
@@ -229,12 +228,13 @@ object ProxyController {
             .putString(KEY_CF_DOMAINS, domains.joinToString(","))
             .apply()
         addLog(LogLevel.INFO, "Настройки сохранены")
-        return if (isRunning()) {
-            stopProxy()
-            if (startProxy()) Result.success(Unit)
-            else Result.failure(IllegalStateException("Настройки сохранены, но прокси не запустился"))
-        } else {
+        if (!isRunning()) return Result.success(Unit)
+        stopProxy()
+        return if (startProxy()) {
+            refreshServiceNotification()
             Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Настройки сохранены, но прокси не запустился"))
         }
     }
 
@@ -286,7 +286,10 @@ object ProxyController {
     private fun mergedCfDomains(): List<String> {
         val custom = parseDomains(prefs.getString(KEY_CF_DOMAINS, "") ?: "")
         val cached = parseDomains(prefs.getString(KEY_CF_AUTO, "") ?: "")
-        return (custom + cached + ProxyConfig.DEFAULT_CF_DOMAINS).distinct()
+        // A successful GitHub refresh replaces the embedded seed list entirely,
+        // so stale/dead domains do not accumulate. Custom domains always win.
+        val base = if (cached.isEmpty()) ProxyConfig.DEFAULT_CF_DOMAINS else cached
+        return (custom + base).distinct()
     }
 
     private fun maybeAutoRefreshDomains() {
@@ -294,11 +297,25 @@ object ProxyController {
         if (age >= DOMAIN_REFRESH_INTERVAL_MS) refreshCfDomains()
     }
 
+    /** Keeps the foreground notification in sync after a config-driven restart. */
+    private fun refreshServiceNotification() {
+        val context = appContext ?: return
+        try {
+            context.startService(
+                Intent(context, ProxyService::class.java).setAction(ProxyService.ACTION_REFRESH),
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     private fun parseDomains(text: String): List<String> {
         return text
             .split(',', '\n', ';', ' ')
             .map { it.trim().lowercase() }
-            .filter { it.isNotBlank() }
+            .filter { DOMAIN_RE.matches(it) }
             .distinct()
     }
+
+    private val DOMAIN_RE =
+        Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 }

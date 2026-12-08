@@ -16,7 +16,6 @@ import javax.net.ssl.SSLSocket
 class WsHandshakeException(
     val statusCode: Int,
     message: String,
-    val location: String? = null,
 ) : IOException(message)
 
 /**
@@ -230,15 +229,12 @@ internal class RawWebSocket private constructor(
                     ?: throw WsHandshakeException(0, "empty HTTP response")
                 val parts = statusLine.split(' ', limit = 3)
                 val status = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                val headers = HashMap<String, String>()
                 while (true) {
                     val line = readLine(input) ?: break
                     if (line.isEmpty()) break
-                    val idx = line.indexOf(':')
-                    if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
                 }
                 if (status != 101) {
-                    throw WsHandshakeException(status, statusLine, headers["location"])
+                    throw WsHandshakeException(status, statusLine)
                 }
                 socket.soTimeout = 0
                 return RawWebSocket(socket, input, out)

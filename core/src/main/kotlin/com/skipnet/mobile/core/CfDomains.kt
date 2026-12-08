@@ -38,7 +38,7 @@ internal object CfDomains {
 
     private val DOMAIN_RE = Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
-    fun decoded(): List<String> = SEEDS.map(::decode) + KNOWN_GOOD
+    fun decoded(): List<String> = SEEDS.map(::decode).distinct()
 
     /**
      * Parses the upstream `cfproxy-domains.txt` format: one encoded `.com`
@@ -56,17 +56,6 @@ internal object CfDomains {
         if (!DOMAIN_RE.matches(line)) return null
         return if (line.endsWith(".com")) decode(line) else line
     }
-
-    /**
-     * Fronting domains verified to answer `101 Switching Protocols` for the
-     * `kws{dc}` subdomains. Kept as a small static set because the upstream
-     * GitHub refresh list may be stale and is not reachable on blocked networks.
-     */
-    private val KNOWN_GOOD = listOf(
-        "pclead.co.uk",
-        "offshor.co.uk",
-        "cakeisalie.co.uk",
-    )
 
     private fun decode(encoded: String): String {
         if (!encoded.endsWith(".com")) return encoded

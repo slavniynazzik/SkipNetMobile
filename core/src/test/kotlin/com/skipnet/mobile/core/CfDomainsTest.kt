@@ -35,4 +35,10 @@ class CfDomainsTest {
         assertTrue("pclead.co.uk" in defaults)
         assertTrue("offshor.co.uk" in defaults)
     }
+
+    @Test
+    fun defaultListHasNoDuplicates() {
+        val defaults = ProxyConfig.DEFAULT_CF_DOMAINS
+        assertEquals(defaults.size, defaults.distinct().size, "default domains must be unique")
+    }
 }

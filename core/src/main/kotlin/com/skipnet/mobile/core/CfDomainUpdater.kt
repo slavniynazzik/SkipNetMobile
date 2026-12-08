@@ -33,9 +33,6 @@ object CfDomainUpdater {
         return null
     }
 
-    /** Exposed for diagnostics/tests. */
-    fun parse(text: String): List<String> = CfDomains.parse(text)
-
     private fun download(url: String, timeoutMs: Int): String? {
         var conn: HttpURLConnection? = null
         return try {

@@ -3,9 +3,9 @@ package com.skipnet.mobile.core
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
-import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 
 internal interface Upstream : Closeable {
     val kind: UpstreamKind
@@ -105,8 +105,8 @@ internal class UpstreamConnector(
     @Volatile private var cfTlsBlockedUntil = 0L
 
     /** Success counters used to prefer the transport that actually works. */
-    @Volatile private var cfTlsSuccess = 0
-    @Volatile private var cfPlainSuccess = 0
+    private val cfTlsSuccess = AtomicInteger()
+    private val cfPlainSuccess = AtomicInteger()
 
     /** Live CF domain list; can be replaced at runtime after a GitHub refresh. */
     @Volatile private var cfDomains: List<String> = config.cfDomains
@@ -149,7 +149,6 @@ internal class UpstreamConnector(
         }
 
         if (config.fallbackCf && !isTestDc) {
-            val secure = !config.disableSecure
             val bases = cfDomains.filter { it.isNotBlank() }
             val preferred = goodCfBase
             val ordered = if (preferred != null && preferred in bases) {
@@ -161,11 +160,11 @@ internal class UpstreamConnector(
             val deadline = now2 + CF_TOTAL_BUDGET_MS
             // Mirror upstream: prefer whichever transport (TLS or plain) has
             // been succeeding, and stop retrying a mode known to be blocked.
-            val preferPlain = cfPlainSuccess > cfTlsSuccess
+            val preferPlain = cfPlainSuccess.get() > cfTlsSuccess.get()
             val tlsBlocked = now2 < cfTlsBlockedUntil
 
             // Phase 1: proper TLS (wss://) when it is still viable.
-            if (secure && !preferPlain && !tlsBlocked) {
+            if (!preferPlain && !tlsBlocked) {
                 val secureDeadline = minOf(deadline, now2 + CF_SECURE_BUDGET_MS)
                 val ws = tryCfDomains(dc, path, ordered, secure = true, deadline = secureDeadline) { error ->
                     if (error is java.net.SocketTimeoutException) {
@@ -200,8 +199,7 @@ internal class UpstreamConnector(
             if (ip != null) {
                 return try {
                     log.info("DC$dc${if (isMedia) " media" else ""}: TCP fallback to $ip:443")
-                    val upstream = TcpUpstream.connect(ip, 443, config.connectTimeoutMs)
-                    upstream
+                    TcpUpstream.connect(ip, 443, config.connectTimeoutMs)
                 } catch (t: Throwable) {
                     log.warn("DC$dc TCP fallback failed: ${t.message ?: t.javaClass.simpleName}")
                     null
@@ -220,7 +218,6 @@ internal class UpstreamConnector(
         onError: ((Throwable) -> Unit)?,
     ): WsUpstream? {
         val edgeTimeout = minOf(config.connectTimeoutMs, CF_EDGE_TIMEOUT_MS)
-        val suffix = ""
         var attempted = 0
         var timeouts = 0
         for (base in bases) {
@@ -245,9 +242,9 @@ internal class UpstreamConnector(
                     },
                 )
                 if (ws != null) {
-                    if (secure) cfTlsSuccess++ else cfPlainSuccess++
+                    if (secure) cfTlsSuccess.incrementAndGet() else cfPlainSuccess.incrementAndGet()
                     goodCfBase = base
-                    log.info("DC$dc$suffix: CF fallback via ${if (secure) "wss" else "ws"}://$host ($ip)")
+                    log.info("DC$dc: CF fallback via ${if (secure) "wss" else "ws"}://$host ($ip)")
                     return ws
                 }
             }
@@ -262,9 +259,9 @@ internal class UpstreamConnector(
                 onError = onError,
             )
             if (ws != null) {
-                if (secure) cfTlsSuccess++ else cfPlainSuccess++
+                if (secure) cfTlsSuccess.incrementAndGet() else cfPlainSuccess.incrementAndGet()
                 goodCfBase = base
-                log.info("DC$dc$suffix: CF fallback via ${if (secure) "wss" else "ws"}://$host")
+                log.info("DC$dc: CF fallback via ${if (secure) "wss" else "ws"}://$host")
                 return ws
             }
         }

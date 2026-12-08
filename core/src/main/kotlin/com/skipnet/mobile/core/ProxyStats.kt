@@ -11,9 +11,7 @@ data class StatsSnapshot(
     val badHandshakes: Long = 0,
     val bytesUp: Long = 0,
     val bytesDown: Long = 0,
-) {
-    fun totalBytes(): Long = bytesUp + bytesDown
-}
+)
 
 class ProxyStats {
     private val total = AtomicLong()
@@ -51,15 +49,4 @@ class ProxyStats {
         bytesUp = up.get(),
         bytesDown = down.get(),
     )
-
-    fun reset() {
-        total.set(0)
-        active.set(0)
-        ws.set(0)
-        tcp.set(0)
-        cf.set(0)
-        bad.set(0)
-        up.set(0)
-        down.set(0)
-    }
 }

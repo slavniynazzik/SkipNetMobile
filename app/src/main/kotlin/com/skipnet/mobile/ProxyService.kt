@@ -36,6 +36,15 @@ class ProxyService : Service() {
                     stopSelf()
                 }
             }
+            ACTION_REFRESH -> {
+                if (ProxyController.isRunning()) {
+                    val config = ProxyController.currentConfig()
+                    startForegroundCompat(buildNotification("Работает · ${config.endpoint()}", true))
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -100,6 +109,7 @@ class ProxyService : Service() {
     companion object {
         const val ACTION_START = "com.skipnet.mobile.action.START"
         const val ACTION_STOP = "com.skipnet.mobile.action.STOP"
+        const val ACTION_REFRESH = "com.skipnet.mobile.action.REFRESH"
         private const val CHANNEL_ID = "skipnet_proxy"
         private const val NOTIFICATION_ID = 1443
     }
