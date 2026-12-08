@@ -11,13 +11,13 @@ VPN** и не расшифровывает переписку: MTProto оста�
 
 ## Скриншоты
 
-| Прокси | Параметры |
+| Главная | Настройки |
 | --- | --- |
-| ![Прокси](docs/screenshots/proxy.png) | ![Параметры](docs/screenshots/settings.png) |
+| ![Главная](docs/screenshots/proxy.png) | ![Настройки](docs/screenshots/settings.png) |
 
-| Логи | Инфо |
+| Логи | Информация |
 | --- | --- |
-| ![Логи](docs/screenshots/logs.png) | ![Инфо](docs/screenshots/info.png) |
+| ![Логи](docs/screenshots/logs.png) | ![Информация](docs/screenshots/info.png) |
 
 ## Возможности
 

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -38,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,8 +55,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -73,21 +74,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +102,7 @@ import com.skipnet.mobile.BuildConfig
 import com.skipnet.mobile.LogEntry
 import com.skipnet.mobile.ProxyController
 import com.skipnet.mobile.ProxyService
+import com.skipnet.mobile.R
 import com.skipnet.mobile.core.EngineState
 import com.skipnet.mobile.core.EngineStatus
 import com.skipnet.mobile.core.LogLevel
@@ -106,48 +113,61 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// ---- SkipNet desktop palette (near-black + graphite + green) -----------------
-private val Bg = Color(0xFF0A0A0B)
-private val Bg2 = Color(0xFF0D0D0F)
-private val Card = Color(0xFF141416)
-private val CardBorder = Color(0xFF26262B)
-private val Field = Color(0xFF0E0E10)
-private val FieldBorder = Color(0xFF2B2B31)
-private val TextPrimary = Color(0xFFEDEDEF)
-private val TextSecondary = Color(0xFF8C8C93)
-private val TextTertiary = Color(0xFF5C5C64)
-private val Green = Color(0xFF25A85A)
-private val GreenBright = Color(0xFF33C46E)
+// ---- SkipNet desktop design tokens ------------------------------------------
+// Mirrors src/renderer/src/assets/main.css (dark theme) in the desktop app:
+// pure-black background, transparent cards with a 10% white stroke, graphite
+// fields, light primary buttons, red/green radial power discs.
+private val Bg = Color(0xFF000000)
+private val BgRail = Color(0xFF090909)
+private val CardBorder = Color(0x1AFFFFFF)
+private val FieldBg = Color(0xFF262626)
+private val FieldBorder = Color(0xFF4A4A4E)
+private val StrokeColor = Color(0xFF606065)
+private val TextPrimary = Color(0xFFFAFAFA)
+private val TextSecondary = Color(0xFFA1A1A6)
+private val TextTertiary = Color(0xFF6E6E73)
+private val Green = Color(0xFF26B35C)
+private val GreenBright = Color(0xFF4CD47D)
 private val GreenDeep = Color(0xFF1B8C49)
-private val Amber = Color(0xFFE0A93A)
-private val Red = Color(0xFFE5534B)
+private val GradStartOn = Color(0xFF63E391)
+private val GradEndOn = Color(0xFF26B35C)
+private val OffStroke = Color(0xFFB05948)
+private val GradStartOff = Color(0xFFE6664F)
+private val GradEndOff = Color(0xFF83352A)
+private val Amber = Color(0xFFE5A93D)
+private val Red = Color(0xFFF2635A)
 private val White = Color.White
 
 private val VersionTag = "v${BuildConfig.VERSION_NAME}"
 private const val SecretMask = "••••••••••••••••"
 
+private val PageTitles = listOf("Главная", "Настройки", "Логи", "Информация")
+
 private val SkipTypography = Typography(
     headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
 fun SkipNetTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = GreenBright,
-            onPrimary = Color(0xFF04150C),
-            secondary = Green,
+            primary = TextPrimary,
+            onPrimary = Color(0xFF111111),
+            secondary = FieldBg,
+            onSecondary = TextPrimary,
             background = Bg,
             onBackground = TextPrimary,
-            surface = Card,
+            surface = Color(0xFF111111),
             onSurface = TextPrimary,
-            surfaceVariant = Field,
+            surfaceVariant = FieldBg,
             onSurfaceVariant = TextSecondary,
-            outline = CardBorder,
+            outline = StrokeColor,
             error = Red,
         ),
         typography = SkipTypography,
@@ -223,7 +243,7 @@ fun SkipNetApp() {
     Box(Modifier.fillMaxSize().background(Bg)) {
         PatternBackground()
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Header(status)
+            AppHeader(title = PageTitles[tab], status = status)
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     0 -> DashboardTab(
@@ -239,7 +259,7 @@ fun SkipNetApp() {
                         onOpenTelegram = openTelegram,
                         onRegenerateSecret = regenerateSecret,
                     )
-                    1 -> ParamsTab(
+                    1 -> SettingsTab(
                         modifier = Modifier.fillMaxSize(),
                         config = config,
                         onSaved = { config = it },
@@ -260,8 +280,8 @@ private fun PatternBackground() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val line = Color(0xFF1E1E22)
-        val fillSoft = Color(0xFF141417)
+        val line = Color(0xFF1C1C1F)
+        val fillSoft = Color(0xFF111113)
         val stroke = Stroke(width = 2.5f)
 
         drawPath(tri(Offset(0.01f * w, 0.30f * h), Offset(0.34f * w, 0.52f * h), Offset(0.11f * w, 0.60f * h)), fillSoft)
@@ -294,68 +314,59 @@ private fun DrawScope.plus(center: Offset, arm: Float, color: Color) {
 // ---- Chrome: header + bottom rail ------------------------------------------
 
 @Composable
-private fun Header(status: EngineStatus) {
+private fun AppHeader(title: String, status: EngineStatus) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF242428), Color(0xFF141416))))
-                .border(1.dp, CardBorder, RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("SN", color = TextPrimary, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 0.5.sp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("SkipNetMobile", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-            Text(
-                if (status.state == EngineState.ERROR) status.detail
-                else "локальный MTProto · WebSocket",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (status.state == EngineState.ERROR) Red else TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        StatusDot(status.state)
+        Image(
+            painter = painterResource(R.drawable.logo),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(TextSecondary),
+            modifier = Modifier.size(28.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+        Spacer(Modifier.weight(1f))
+        StatusBadge(status.state)
     }
 }
 
 @Composable
-private fun StatusDot(state: EngineState) {
+private fun StatusBadge(state: EngineState) {
     val color = statusColor(state)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(8.dp)
+                .size(7.dp)
                 .clip(CircleShape)
                 .background(color)
         )
         Spacer(Modifier.width(6.dp))
-        Text(statusLabel(state), color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            statusLabel(state),
+            color = TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
 @Composable
 private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
-    Column {
+    Column(Modifier.fillMaxWidth().background(BgRail)) {
         HorizontalDivider(color = CardBorder)
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(Bg2)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
-            NavItem(Icons.Outlined.Home, "Прокси", selected == 0, Modifier.weight(1f)) { onSelect(0) }
-            NavItem(Icons.Outlined.Tune, "Параметры", selected == 1, Modifier.weight(1f)) { onSelect(1) }
+            NavItem(Icons.Outlined.Home, "Главная", selected == 0, Modifier.weight(1f)) { onSelect(0) }
+            NavItem(Icons.Outlined.Settings, "Настройки", selected == 1, Modifier.weight(1f)) { onSelect(1) }
             NavItem(Icons.AutoMirrored.Outlined.Article, "Логи", selected == 2, Modifier.weight(1f)) { onSelect(2) }
-            NavItem(Icons.Outlined.Info, "Инфо", selected == 3, Modifier.weight(1f)) { onSelect(3) }
+            NavItem(Icons.Outlined.Info, "Информация", selected == 3, Modifier.weight(1f)) { onSelect(3) }
         }
     }
 }
@@ -364,31 +375,31 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
 private fun NavItem(icon: ImageVector, label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier
-                .size(width = 46.dp, height = 28.dp)
+                .size(width = 44.dp, height = 28.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (active) Green.copy(alpha = 0.16f) else Color.Transparent),
+                .background(if (active) Color(0x1AFFFFFF) else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (active) GreenBright else TextSecondary,
-                modifier = Modifier.size(21.dp),
+                tint = if (active) TextPrimary else TextSecondary,
+                modifier = Modifier.size(20.dp),
             )
         }
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            fontSize = 10.sp,
-            color = if (active) GreenBright else TextSecondary,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 11.sp,
+            color = if (active) TextPrimary else TextSecondary,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
     }
@@ -416,10 +427,11 @@ private fun DashboardTab(
     Column(
         modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ConnectHero(running, starting, timerText, onToggle)
+        Spacer(Modifier.height(4.dp))
+        ConnectHero(running, starting, timerText, status, onToggle)
         ConnectionCard(
             config = config,
             showSecret = showSecret,
@@ -430,22 +442,23 @@ private fun DashboardTab(
         )
         DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
         StatsCard(stats)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
     }
 
     if (confirmRegen) {
         AlertDialog(
             onDismissRequest = { confirmRegen = false },
-            containerColor = Card,
+            containerColor = Color(0xFF111111),
+            shape = RoundedCornerShape(16.dp),
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
-            title = { Text("Новый секрет?") },
-            text = { Text("Ссылка изменится, и Telegram нужно будет добавить прокси заново.") },
+            title = { Text("Новый секрет?", style = MaterialTheme.typography.titleMedium) },
+            text = { Text("Ссылка изменится, и Telegram нужно будет добавить прокси заново.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRegen = false
                     onRegenerateSecret()
-                }) { Text("Создать", color = GreenBright, fontWeight = FontWeight.SemiBold) }
+                }) { Text("Создать", color = TextPrimary, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRegen = false }) { Text("Отмена", color = TextSecondary) }
@@ -455,49 +468,72 @@ private fun DashboardTab(
 }
 
 @Composable
-private fun ConnectHero(running: Boolean, starting: Boolean, timerText: String, onToggle: () -> Unit) {
+private fun ConnectHero(
+    running: Boolean,
+    starting: Boolean,
+    timerText: String,
+    status: EngineStatus,
+    onToggle: () -> Unit,
+) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Service label and status, uppercase like the desktop home page.
         Text(
             "TELEGRAM",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.5.sp,
-            color = TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 1.6.sp,
+            color = TextPrimary.copy(alpha = 0.8f),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             when {
+                starting -> "ПОДКЛЮЧЕНИЕ"
                 running -> "ПОДКЛЮЧЕНО"
-                starting -> "ЗАПУСК…"
-                else -> "НЕ ПОДКЛЮЧЕНО"
+                status.state == EngineState.ERROR -> "ОШИБКА"
+                else -> "ОТКЛЮЧЕНО"
             },
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-            color = if (running) GreenBright else TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
+            color = TextPrimary,
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         BigPowerButton(running, starting, onToggle)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            timerText,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp,
-            color = if (running) TextPrimary else TextTertiary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(VersionTag, fontSize = 11.sp, color = TextTertiary)
+        Spacer(Modifier.height(12.dp))
+        // The timer occupies a fixed slot so the disc never shifts.
+        Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+            if (running) {
+                Text(
+                    timerText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = TextPrimary,
+                )
+            }
+        }
+        Text(VersionTag, fontSize = 12.sp, color = TextTertiary)
+        if (status.state == EngineState.ERROR) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                status.detail,
+                color = Red,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "glow")
+    val transition = rememberInfiniteTransition(label = "power-glow")
     val glow by transition.animateFloat(
         initialValue = 0f,
         targetValue = if (running) 1f else 0f,
@@ -505,40 +541,43 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
         label = "glowAlpha",
     )
     val scale by animateFloatAsState(if (running) 1f else 0.97f, label = "scale")
-    val ringColor = if (running) GreenBright.copy(alpha = 0.25f + 0.25f * glow) else CardBorder
+    val accent = if (running) GreenBright else GradStartOff
+    val borderColor = if (running) GreenBright else OffStroke
 
-    Box(Modifier.size(216.dp), contentAlignment = Alignment.Center) {
-        if (running) {
-            Box(
-                Modifier
-                    .size(216.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(GreenBright.copy(alpha = 0.18f + 0.10f * glow), Color.Transparent),
-                        ),
-                    ),
-            )
-        }
+    Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
+        // Soft radial halo, matching the desktop power-disc backdrop blur.
         Box(
             Modifier
-                .size(196.dp)
-                .clip(CircleShape)
-                .border(1.dp, ringColor, CircleShape),
+                .fillMaxSize()
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.12f + 0.10f * glow),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = size.minDimension * 0.5f,
+                        ),
+                    )
+                },
         )
         Box(
             Modifier
-                .size(174.dp)
+                .size(150.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(CircleShape)
-                .background(
-                    if (running) {
-                        Brush.linearGradient(listOf(GreenBright, GreenDeep))
-                    } else {
-                        Brush.linearGradient(listOf(Color(0xFF202024), Color(0xFF141416)))
-                    },
-                )
-                .border(1.dp, if (running) White.copy(alpha = 0.16f) else FieldBorder, CircleShape)
+                .drawBehind {
+                    // Desktop uses a radial gradient anchored at 30% / 45%.
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = if (running) listOf(GradStartOn, GradEndOn) else listOf(GradStartOff, GradEndOff),
+                            center = Offset(size.width * 0.30f, size.height * 0.45f),
+                            radius = size.minDimension * 0.85f,
+                        ),
+                    )
+                }
+                .border(2.dp, borderColor, CircleShape)
                 .clickable(onClick = onToggle),
             contentAlignment = Alignment.Center,
         ) {
@@ -546,19 +585,19 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
                 starting -> CircularProgressIndicator(
                     color = White,
                     strokeWidth = 3.dp,
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(42.dp),
                 )
                 running -> Icon(
                     Icons.Outlined.Pause,
                     contentDescription = "Остановить прокси",
                     tint = White,
-                    modifier = Modifier.size(70.dp),
+                    modifier = Modifier.size(58.dp),
                 )
                 else -> Icon(
-                    Icons.Outlined.PlayArrow,
+                    Icons.Outlined.PowerSettingsNew,
                     contentDescription = "Запустить прокси",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(70.dp),
+                    tint = White,
+                    modifier = Modifier.size(58.dp),
                 )
             }
         }
@@ -580,56 +619,44 @@ private fun ConnectionCard(
         "tg://proxy?server=${config.host}&port=${config.port}&secret=$SecretMask"
     }
     CardBox {
-        SectionTitle("Подключение")
-        Spacer(Modifier.height(12.dp))
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = Field,
-            border = BorderStroke(1.dp, FieldBorder),
-            modifier = Modifier.fillMaxWidth(),
+        CardTitle("Подключение")
+        Spacer(Modifier.height(14.dp))
+        MonoField(displayLink)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                displayLink,
-                color = TextPrimary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToolButton(
+            Spacer(Modifier.weight(1f))
+            IconToolButton(
                 icon = if (showSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                description = "Показать секрет",
+                description = if (showSecret) "Скрыть секрет" else "Показать секрет",
                 onClick = onToggleSecret,
-                modifier = Modifier.weight(1f),
             )
-            ToolButton(Icons.Outlined.ContentCopy, "Копировать", onCopyLink, Modifier.weight(1f))
-            ToolButton(Icons.AutoMirrored.Outlined.OpenInNew, "Открыть в Telegram", onOpenTelegram, Modifier.weight(1f))
-            ToolButton(Icons.Outlined.Refresh, "Новый секрет", onRegenerate, Modifier.weight(1f))
+            IconToolButton(Icons.Outlined.ContentCopy, "Копировать ссылку", onCopyLink)
+            IconToolButton(Icons.AutoMirrored.Outlined.OpenInNew, "Открыть в Telegram", onOpenTelegram)
+            IconToolButton(Icons.Outlined.Refresh, "Новый секрет", onRegenerate)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             "Вставьте ссылку в Telegram → Настройки → Продвинутые настройки → Тип соединения, или нажмите ↗ для автоматического подключения.",
-            color = TextTertiary,
+            color = TextSecondary,
             style = MaterialTheme.typography.bodySmall,
         )
     }
 }
 
 @Composable
-private fun ToolButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun IconToolButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(13.dp),
-        color = Field,
-        border = BorderStroke(1.dp, FieldBorder),
+        modifier = Modifier.size(42.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0x80181818),
+        border = BorderStroke(1.dp, StrokeColor),
     ) {
-        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(20.dp))
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -637,21 +664,21 @@ private fun ToolButton(icon: ImageVector, description: String, onClick: () -> Un
 @Composable
 private fun DashboardParamsCard(config: ProxyConfig, showSecret: Boolean, onToggleSecret: () -> Unit) {
     CardBox {
-        SectionTitle("Параметры")
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CardTitle("Параметры")
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 FieldLabel("Хост")
                 Spacer(Modifier.height(6.dp))
-                ReadonlyField(config.host)
+                MonoField(config.host)
             }
             Column(Modifier.weight(1f)) {
                 FieldLabel("Порт")
                 Spacer(Modifier.height(6.dp))
-                ReadonlyField(config.port.toString())
+                MonoField(config.port.toString())
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         FieldLabel("Секретный ключ (32-hex MTProto)")
         Spacer(Modifier.height(6.dp))
         SecretField(config.secretHex, showSecret, onToggleSecret)
@@ -661,13 +688,13 @@ private fun DashboardParamsCard(config: ProxyConfig, showSecret: Boolean, onTogg
 @Composable
 private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Field,
+        shape = RoundedCornerShape(10.dp),
+        color = FieldBg,
         border = BorderStroke(1.dp, FieldBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -681,15 +708,15 @@ private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
             )
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onToggle)
-                    .padding(8.dp),
+                    .padding(9.dp),
             ) {
                 Icon(
                     if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = "Показать секрет",
+                    contentDescription = if (show) "Скрыть секрет" else "Показать секрет",
                     tint = TextSecondary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -699,43 +726,50 @@ private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun StatsCard(stats: StatsSnapshot) {
     CardBox {
-        SectionTitle("Статистика")
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("Всего", stats.totalConnections.toString(), Modifier.weight(1f))
-            StatTile("Активных", stats.activeConnections.toString(), Modifier.weight(1f))
-            StatTile("WS", stats.wsConnections.toString(), Modifier.weight(1f))
-            StatTile("CF", stats.cfConnections.toString(), Modifier.weight(1f))
+        CardTitle("Статистика")
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatItem("Всего подключений", stats.totalConnections.toString(), Modifier.weight(1f))
+            StatItem("Активных", stats.activeConnections.toString(), Modifier.weight(1f))
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("TCP", stats.tcpFallbackConnections.toString(), Modifier.weight(1f))
-            StatTile("Ошибок", stats.badHandshakes.toString(), Modifier.weight(1f))
-            StatTile("Принято", humanBytes(stats.bytesUp), Modifier.weight(1f))
-            StatTile("Отдано", humanBytes(stats.bytesDown), Modifier.weight(1f))
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatItem("WebSocket", stats.wsConnections.toString(), Modifier.weight(1f))
+            StatItem("Cloudflare", stats.cfConnections.toString(), Modifier.weight(1f))
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatItem("TCP fallback", stats.tcpFallbackConnections.toString(), Modifier.weight(1f))
+            StatItem("Ошибок", stats.badHandshakes.toString(), Modifier.weight(1f))
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatItem("Принято", humanBytes(stats.bytesUp), Modifier.weight(1f))
+            StatItem("Отдано", humanBytes(stats.bytesDown), Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = Field,
-        border = BorderStroke(1.dp, FieldBorder),
-    ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-            Text(value, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-            Text(label, color = TextTertiary, fontSize = 10.sp, maxLines = 1)
-        }
+private fun StatItem(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, color = TextSecondary, fontSize = 12.sp, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            value,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-// ---- Parameters tab --------------------------------------------------------
+// ---- Settings tab ----------------------------------------------------------
 
 @Composable
-private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyConfig) -> Unit) {
+private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyConfig) -> Unit) {
     val context = LocalContext.current
     var portText by remember(config) { mutableStateOf(config.port.toString()) }
     var cf by remember(config) { mutableStateOf(config.fallbackCf) }
@@ -749,47 +783,49 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
     Column(
         modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        Spacer(Modifier.height(4.dp))
         CardBox {
-            SectionTitle("Прокси")
-            Spacer(Modifier.height(12.dp))
+            CardTitle("Прокси")
+            Spacer(Modifier.height(14.dp))
             FieldLabel("Хост")
             Spacer(Modifier.height(6.dp))
-            ReadonlyField("127.0.0.1")
-            Spacer(Modifier.height(12.dp))
+            MonoField("127.0.0.1")
+            Spacer(Modifier.height(14.dp))
             DarkTextField(
                 value = portText,
                 onValueChange = { portText = it.filter(Char::isDigit).take(5) },
                 label = "Порт",
                 keyboardType = KeyboardType.Number,
+                mono = true,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Порт должен совпадать с портом в ссылке Telegram.",
-                color = TextTertiary,
+                color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
         CardBox {
-            SectionTitle("Маршруты")
-            Spacer(Modifier.height(8.dp))
+            CardTitle("Маршруты")
+            Spacer(Modifier.height(6.dp))
             SwitchRow(
                 title = "Cloudflare fallback",
                 subtitle = "Пробовать CF WebSocket, если прямой WS недоступен",
                 checked = cf,
                 onCheckedChange = { cf = it },
             )
-            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
             SwitchRow(
                 title = "TCP fallback",
                 subtitle = "Прямое TCP-подключение к DC Telegram",
                 checked = tcp,
                 onCheckedChange = { tcp = it },
             )
-            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
             SwitchRow(
                 title = "Отладочные логи",
                 subtitle = "Подробные сообщения о соединениях",
@@ -799,8 +835,8 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
         }
 
         CardBox {
-            SectionTitle("CF-домены")
-            Spacer(Modifier.height(8.dp))
+            CardTitle("CF-домены")
+            Spacer(Modifier.height(14.dp))
             DarkTextField(
                 value = cfDomains,
                 onValueChange = { cfDomains = it },
@@ -808,22 +844,18 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
                 singleLine = false,
                 minLines = 3,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Пусто — используется встроенный список. Домены должны быть проксированы через Cloudflare.",
-                color = TextTertiary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                domainStatus,
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(12.dp))
+            Text(domainStatus, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            OutlineButton(
                 onClick = {
-                    if (domainsRefreshing) return@OutlinedButton
+                    if (domainsRefreshing) return@OutlineButton
                     domainsRefreshing = true
                     ProxyController.refreshCfDomains { result ->
                         Handler(Looper.getMainLooper()).post {
@@ -837,46 +869,40 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
                         }
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, FieldBorder),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
             ) {
                 if (domainsRefreshing) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
                         color = TextSecondary,
                     )
                 } else {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(if (domainsRefreshing) "Обновляю…" else "Обновить из GitHub")
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Список обновляется автоматически раз в сутки при запуске прокси.",
-                color = TextTertiary,
+                color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
         CardBox {
-            SectionTitle("Секрет")
-            Spacer(Modifier.height(10.dp))
+            CardTitle("Секрет")
+            Spacer(Modifier.height(14.dp))
             SecretField(config.secretHex, showSecret, onToggle = { showSecret = !showSecret })
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(12.dp))
+            OutlineButton(
                 onClick = {
                     ProxyController.regenerateSecret()
                     onSaved(ProxyController.currentConfig())
                     Toast.makeText(context, "Новый секрет создан", Toast.LENGTH_SHORT).show()
                 },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, FieldBorder),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
             ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Сгенерировать новый")
             }
@@ -902,16 +928,19 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
                     Toast.makeText(context, it.message ?: "Ошибка сохранения", Toast.LENGTH_LONG).show()
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = White),
+            modifier = Modifier.fillMaxWidth().height(46.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TextPrimary,
+                contentColor = Color(0xFF111111),
+            ),
         ) {
-            Text("Сохранить настройки", fontWeight = FontWeight.Bold)
+            Text("Сохранить настройки", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
 
         Text(
             "Используется обычная dd-ссылка: Telegram подключается к 127.0.0.1, поэтому Fake TLS (ee-секрет) не нужен.",
-            color = TextTertiary,
+            color = TextSecondary,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 24.dp),
         )
@@ -923,48 +952,81 @@ private fun ParamsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyCo
 @Composable
 private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
     val listState = rememberLazyListState()
-    LaunchedEffect(logs.size) {
-        if (logs.isEmpty()) return@LaunchedEffect
-        // Auto-scroll only while the user is already near the bottom, so reading
-        // older entries is not interrupted by new log lines.
+    var filter by remember { mutableStateOf("") }
+    val filtered = remember(logs, filter) {
+        if (filter.isBlank()) logs
+        else logs.filter { it.message.contains(filter, ignoreCase = true) }
+    }
+    LaunchedEffect(filtered.size) {
+        if (filtered.isEmpty()) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (lastVisible == -1 || lastVisible >= logs.size - 2) {
-            listState.animateScrollToItem(logs.lastIndex)
+        if (lastVisible == -1 || lastVisible >= filtered.size - 2) {
+            listState.animateScrollToItem(filtered.lastIndex)
         }
     }
     Column(modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Журнал", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text("${logs.size}/${ProxyController.MAX_LOGS}", color = TextTertiary, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { ProxyController.clearLogs() }) {
-                Text("Очистить", color = GreenBright)
+            SearchField(
+                value = filter,
+                onValueChange = { filter = it },
+                placeholder = "Поиск в журнале…",
+                modifier = Modifier.weight(1f),
+            )
+            IconToolButton(Icons.Outlined.Delete, "Очистить журнал") {
+                ProxyController.clearLogs()
+                filter = ""
             }
         }
-        Surface(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 12.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF0B0B0D),
-            border = BorderStroke(1.dp, CardBorder),
-        ) {
-            if (logs.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Пока пусто. Запустите прокси.", color = TextTertiary)
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(logs) { entry -> LogRow(entry) }
-                }
+        HorizontalDivider(color = CardBorder)
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    if (logs.isEmpty()) "Пока пусто. Запустите прокси." else "Ничего не найдено.",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                items(filtered) { entry -> LogRow(entry) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = FieldBg,
+        border = BorderStroke(1.dp, FieldBorder),
+        modifier = modifier,
+    ) {
+        Box(Modifier.height(42.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(placeholder, color = TextTertiary, fontSize = 13.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                cursorBrush = SolidColor(TextPrimary),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -975,14 +1037,17 @@ private fun LogRow(entry: LogEntry) {
     val time = remember(entry.time) {
         SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.time))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(time, color = TextTertiary, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(time, color = TextTertiary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         Spacer(Modifier.width(8.dp))
         Text(
             levelLabel(entry.level),
             color = color,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 1.dp),
         )
@@ -991,8 +1056,8 @@ private fun LogRow(entry: LogEntry) {
             entry.message,
             color = TextPrimary.copy(alpha = 0.9f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             modifier = Modifier.weight(1f),
         )
     }
@@ -1005,45 +1070,56 @@ private fun InfoTab(modifier: Modifier) {
     Column(
         modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        Spacer(Modifier.height(4.dp))
         CardBox {
-            SectionTitle("О приложении")
-            Spacer(Modifier.height(10.dp))
+            CardTitle("Что это за приложение?")
+            Spacer(Modifier.height(14.dp))
             Text(
-                "SkipNetMobile — локальный MTProto‑прокси для Android. Повторяет поведение " +
-                    "tg‑ws‑proxy v1.12.0: принимает obfuscated MTProto handshake от Telegram и " +
-                    "уводит трафик в DC через WebSocket, с fallback на Cloudflare и TCP.",
-                color = TextPrimary.copy(alpha = 0.9f),
+                "SkipNetMobile — это удобный локальный MTProto‑прокси для Android. " +
+                    "Он принимает obfuscated handshake от Telegram и уводит трафик в дата‑центры " +
+                    "через WebSocket, поэтому Telegram работает стабильно даже при замедлении.",
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(12.dp))
+            Bullet("Telegram — встроенный прокси для сообщений, звонков, видео и файлов.")
+            Bullet("Cloudflare и TCP — резервные маршруты, когда прямое подключение недоступно.")
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Включить или выключить прокси можно одной кнопкой на главной. " +
+                    "Приложение работает в фоне через foreground‑сервис.",
+                color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
 
         CardBox {
-            SectionTitle("Как подключить")
-            Spacer(Modifier.height(10.dp))
+            CardTitle("Как подключить")
+            Spacer(Modifier.height(12.dp))
             Step("1", "Запустите прокси и разрешите уведомление.")
             Step("2", "Нажмите «Открыть в Telegram» и подтвердите добавление прокси.")
-            Step("3", "Оставьте приложение в фоне — прокси работает через foreground‑сервис.")
-            Spacer(Modifier.height(8.dp))
+            Step("3", "Оставьте приложение в фоне — прокси продолжит работать.")
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Приложение не является VPN и не расшифровывает переписку: MTProto‑трафик остаётся зашифрованным.",
-                color = TextTertiary,
+                color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
         CardBox {
-            SectionTitle("Ограничения")
-            Spacer(Modifier.height(10.dp))
+            CardTitle("Ограничения")
+            Spacer(Modifier.height(12.dp))
             Bullet("Fake TLS (ee‑секрет) не используется: он нужен для внешних прокси, а локальный listener доступен только с этого телефона.")
             Bullet("Нет пула WebSocket‑соединений и HTTP/2 media‑транспорта.")
             Bullet("CF‑домены обновляются из GitHub раз в сутки; без сети используется встроенный список.")
         }
 
         CardBox {
-            SectionTitle("Совместимость")
+            CardTitle("Совместимость")
             Spacer(Modifier.height(10.dp))
             InfoRow("Протокол", "tg‑ws‑proxy v1.12.0", mono = true)
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
@@ -1053,13 +1129,28 @@ private fun InfoTab(modifier: Modifier) {
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
             InfoRow("Лицензия", "MIT", mono = false)
         }
+
+        CardBox {
+            CardTitle("Автор")
+            Spacer(Modifier.height(12.dp))
+            Text("slavniynazzik", color = TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "SkipNetMobile — открытое приложение. В основе сетевых функций лежит открытый проект TgWsProxy.",
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text("github.com/slavniynazzik/SkipNet", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+
         Text(
             "© 2026 slavniynazzik",
             color = TextTertiary,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -1070,13 +1161,13 @@ private fun Step(number: String, text: String) {
             Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Green.copy(alpha = 0.16f)),
+                .background(Color(0x1AFFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(number, color = GreenBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(number, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.width(10.dp))
-        Text(text, color = TextPrimary.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+        Text(text, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -1085,13 +1176,13 @@ private fun Bullet(text: String) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
         Box(
             Modifier
-                .padding(top = 6.dp)
-                .size(6.dp)
+                .padding(top = 8.dp)
+                .size(5.dp)
                 .clip(CircleShape)
                 .background(TextTertiary)
         )
         Spacer(Modifier.width(10.dp))
-        Text(text, color = TextPrimary.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+        Text(text, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -1101,41 +1192,42 @@ private fun Bullet(text: String) {
 private fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = Card,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, CardBorder),
     ) {
-        Column(Modifier.padding(18.dp), content = content)
+        Column(Modifier.padding(20.dp), content = content)
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun CardTitle(text: String) {
     Text(text, color = TextPrimary, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
 private fun FieldLabel(text: String) {
-    Text(text, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Text(text, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
-private fun ReadonlyField(value: String) {
+private fun MonoField(value: String) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Field,
+        shape = RoundedCornerShape(10.dp),
+        color = FieldBg,
         border = BorderStroke(1.dp, FieldBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            value,
-            color = TextPrimary,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-        )
+        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Text(
+                value,
+                color = TextPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1148,31 +1240,42 @@ private fun DarkTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true,
     minLines: Int = 1,
-    trailingIcon: (@Composable () -> Unit)? = null,
+    mono: Boolean = false,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = if (singleLine) 1 else 5,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        trailingIcon = trailingIcon,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedContainerColor = Field,
-            unfocusedContainerColor = Field,
-            focusedBorderColor = GreenBright,
-            unfocusedBorderColor = FieldBorder,
-            cursorColor = GreenBright,
-            focusedLabelColor = TextSecondary,
-            unfocusedLabelColor = TextTertiary,
-        ),
-    )
+    Column(modifier) {
+        FieldLabel(label)
+        Spacer(Modifier.height(6.dp))
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = FieldBg,
+            border = BorderStroke(1.dp, FieldBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = if (singleLine) 0.dp else 10.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = singleLine,
+                    minLines = minLines,
+                    maxLines = if (singleLine) 1 else 5,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    textStyle = TextStyle(
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                    ),
+                    cursorBrush = SolidColor(TextPrimary),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -1183,10 +1286,10 @@ private fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         colors = SwitchDefaults.colors(
             checkedThumbColor = White,
             checkedTrackColor = Green,
-            checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = White.copy(alpha = 0.9f),
-            uncheckedTrackColor = Color(0xFF2A2A30),
-            uncheckedBorderColor = Color.Transparent,
+            checkedBorderColor = GreenBright,
+            uncheckedThumbColor = TextSecondary,
+            uncheckedTrackColor = Color(0x1AFFFFFF),
+            uncheckedBorderColor = StrokeColor,
         ),
     )
 }
@@ -1198,10 +1301,11 @@ private fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = TextTertiary, style = MaterialTheme.typography.bodySmall)
+            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.width(12.dp))
         DarkSwitch(checked = checked, onChange = onCheckedChange)
@@ -1209,14 +1313,35 @@ private fun SwitchRow(
 }
 
 @Composable
+private fun OutlineButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(42.dp),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, StrokeColor),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color(0x80181818),
+            contentColor = TextPrimary,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun InfoRow(label: String, value: String, mono: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.4f))
+        Text(label, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(0.4f))
         Text(
             value,
             color = TextPrimary,
             fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(0.6f),
@@ -1235,10 +1360,10 @@ private fun formatDuration(ms: Long): String {
 }
 
 private fun statusLabel(state: EngineState): String = when (state) {
-    EngineState.RUNNING -> "Работает"
-    EngineState.STARTING -> "Запуск"
+    EngineState.RUNNING -> "Включено"
+    EngineState.STARTING -> "Запуск…"
     EngineState.ERROR -> "Ошибка"
-    EngineState.STOPPED -> "Остановлен"
+    EngineState.STOPPED -> "Выключено"
 }
 
 private fun statusColor(state: EngineState): Color = when (state) {
