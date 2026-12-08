@@ -2,6 +2,7 @@ package com.skipnet.mobile.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -12,7 +13,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,18 +73,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -241,7 +240,7 @@ fun SkipNetApp() {
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
-        PatternBackground()
+        AppBackground(blurred = tab != 0)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             AppHeader(title = PageTitles[tab], status = status)
             Box(Modifier.weight(1f)) {
@@ -273,42 +272,26 @@ fun SkipNetApp() {
     }
 }
 
-// ---- Background pattern (subtle triangles / circles / pluses) ---------------
+// ---- Desktop background artwork --------------------------------------------
 
 @Composable
-private fun PatternBackground() {
-    Canvas(Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val line = Color(0xFF1C1C1F)
-        val fillSoft = Color(0xFF111113)
-        val stroke = Stroke(width = 2.5f)
-
-        drawPath(tri(Offset(0.01f * w, 0.30f * h), Offset(0.34f * w, 0.52f * h), Offset(0.11f * w, 0.60f * h)), fillSoft)
-        drawPath(tri(Offset(0.40f * w, 0.10f * h), Offset(0.57f * w, 0.02f * h), Offset(0.59f * w, 0.16f * h)), line, style = stroke)
-        drawCircle(fillSoft, radius = 0.16f * w, center = Offset(0.94f * w, 0.05f * h))
-        drawCircle(line, radius = 0.10f * w, center = Offset(0.09f * w, 0.45f * h), style = stroke)
-        drawPath(tri(Offset(0.82f * w, 0.35f * h), Offset(1.02f * w, 0.45f * h), Offset(0.87f * w, 0.51f * h)), fillSoft)
-        drawCircle(fillSoft, radius = 0.15f * w, center = Offset(0.88f * w, 0.82f * h))
-        drawCircle(line, radius = 0.085f * w, center = Offset(0.17f * w, 0.88f * h), style = stroke)
-
-        plus(Offset(0.10f * w, 0.15f * h), 0.018f * w, line)
-        plus(Offset(0.66f * w, 0.29f * h), 0.016f * w, line)
-        plus(Offset(0.92f * w, 0.61f * h), 0.018f * w, line)
-        plus(Offset(0.30f * w, 0.74f * h), 0.015f * w, line)
+private fun AppBackground(blurred: Boolean) {
+    // Same artwork as the desktop app (map_darktheme.svg), rotated 90° and
+    // cover-cropped to a 1080x2340 portrait so the shapes keep desktop scale.
+    // Desktop dims it to 65% and blurs it on every page except Home; we mirror
+    // that, gating the blur to API 31+.
+    val modifier = if (blurred && Build.VERSION.SDK_INT >= 31) {
+        Modifier.fillMaxSize().blur(28.dp)
+    } else {
+        Modifier.fillMaxSize()
     }
-}
-
-private fun tri(a: Offset, b: Offset, c: Offset): Path = Path().apply {
-    moveTo(a.x, a.y)
-    lineTo(b.x, b.y)
-    lineTo(c.x, c.y)
-    close()
-}
-
-private fun DrawScope.plus(center: Offset, arm: Float, color: Color) {
-    drawLine(color, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = 2.5f)
-    drawLine(color, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = 2.5f)
+    Image(
+        painter = painterResource(R.drawable.bg_main),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        alpha = 0.65f,
+        modifier = modifier,
+    )
 }
 
 // ---- Chrome: header + bottom rail ------------------------------------------
