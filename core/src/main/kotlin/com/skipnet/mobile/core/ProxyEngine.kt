@@ -36,7 +36,7 @@ class ProxyEngine(
         }
     }
     @Volatile private var lastBadHandshakeLogAt = 0L
-    private val connector = UpstreamConnector(config, log)
+    private val connector = UpstreamConnector(config, log, stats)
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
@@ -68,10 +68,13 @@ class ProxyEngine(
             log.info("CF fallback: ${if (config.fallbackCf) "вкл (${config.cfDomains.size} доменов)" else "выкл"}, " +
                 "CF worker: ${if (config.cfWorkerDomains.isEmpty()) "выкл" else "вкл (${config.cfWorkerDomains.size})"}, " +
                 "TCP fallback: ${if (config.fallbackTcp) "вкл" else "выкл"}")
+            log.info("WS pool: ${if (config.poolSize > 0) "вкл (${config.poolSize} на DC/media)" else "выкл"}")
+            connector.warmup()
             true
         } catch (t: Throwable) {
             running.set(false)
             closeServer()
+            connector.close()
             listener.onState(EngineStatus(EngineState.ERROR, "Не удалось запустить: ${t.message ?: t.javaClass.simpleName}"))
             log.error("Ошибка запуска: ${t.message ?: t.javaClass.simpleName}")
             false
@@ -88,6 +91,7 @@ class ProxyEngine(
             session.close()
         }
         sessions.clear()
+        connector.close()
         executor.shutdownNow()
         try {
             executor.awaitTermination(2, TimeUnit.SECONDS)

@@ -32,6 +32,8 @@ internal class RawWebSocket private constructor(
     private val fragment = ByteArrayOutputStream()
     private val random = SecureRandom()
 
+    fun isClosed(): Boolean = closed || socket.isClosed
+
     @Synchronized
     fun send(data: ByteArray, opcode: Int = OP_BINARY) {
         if (closed) throw IOException("WebSocket is closed")

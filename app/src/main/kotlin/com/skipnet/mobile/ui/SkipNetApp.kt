@@ -722,6 +722,15 @@ private fun StatsCard(stats: StatsSnapshot) {
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatItem(
+                "Пул WS (hit/total)",
+                "${stats.poolHits}/${stats.poolHits + stats.poolMisses}",
+                Modifier.weight(1f),
+            )
+            StatItem("Промахи пула", stats.poolMisses.toString(), Modifier.weight(1f))
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StatItem("TCP fallback", stats.tcpFallbackConnections.toString(), Modifier.weight(1f))
             StatItem("Ошибок", stats.badHandshakes.toString(), Modifier.weight(1f))
         }
@@ -757,6 +766,7 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
     var portText by remember(config) { mutableStateOf(config.port.toString()) }
     var cf by remember(config) { mutableStateOf(config.fallbackCf) }
     var tcp by remember(config) { mutableStateOf(config.fallbackTcp) }
+    var pool by remember(config) { mutableStateOf(config.poolSize > 0) }
     var debug by remember(config) { mutableStateOf(config.debugLogs) }
     var cfDomains by remember(config) { mutableStateOf(ProxyController.cfDomainsText()) }
     var workerDomains by remember(config) { mutableStateOf(ProxyController.cfWorkerDomainsText()) }
@@ -808,6 +818,13 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
                 subtitle = "Прямое TCP-подключение к DC Telegram",
                 checked = tcp,
                 onCheckedChange = { tcp = it },
+            )
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
+            SwitchRow(
+                title = "Пул WebSocket",
+                subtitle = "Держать до 4 готовых прямых WS на каждый DC и медиа",
+                checked = pool,
+                onCheckedChange = { pool = it },
             )
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
             SwitchRow(
@@ -924,6 +941,7 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
                     debugLogs = debug,
                     cfDomainsText = cfDomains,
                     cfWorkerText = workerDomains,
+                    poolEnabled = pool,
                 ).onSuccess {
                     onSaved(ProxyController.currentConfig())
                     Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()

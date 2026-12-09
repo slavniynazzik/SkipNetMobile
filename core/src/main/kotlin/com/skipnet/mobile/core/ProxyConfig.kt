@@ -15,6 +15,7 @@ data class ProxyConfig(
     val fallbackTcp: Boolean = true,
     val cfDomains: List<String> = DEFAULT_CF_DOMAINS,
     val cfWorkerDomains: List<String> = emptyList(),
+    val poolSize: Int = 4,
     val connectTimeoutMs: Int = 10_000,
     val debugLogs: Boolean = false,
 ) {
@@ -25,6 +26,7 @@ data class ProxyConfig(
             "secret must be exactly 32 hex characters"
         }
         require(connectTimeoutMs in 1_000..60_000) { "connectTimeoutMs must be in 1000..60000" }
+        require(poolSize in 0..16) { "poolSize must be in 0..16" }
     }
 
     fun secretBytes(): ByteArray = secretHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()

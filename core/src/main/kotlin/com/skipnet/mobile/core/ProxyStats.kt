@@ -8,6 +8,8 @@ data class StatsSnapshot(
     val wsConnections: Long = 0,
     val tcpFallbackConnections: Long = 0,
     val cfConnections: Long = 0,
+    val poolHits: Long = 0,
+    val poolMisses: Long = 0,
     val badHandshakes: Long = 0,
     val bytesUp: Long = 0,
     val bytesDown: Long = 0,
@@ -19,6 +21,8 @@ class ProxyStats {
     private val ws = AtomicLong()
     private val tcp = AtomicLong()
     private val cf = AtomicLong()
+    private val poolHit = AtomicLong()
+    private val poolMiss = AtomicLong()
     private val bad = AtomicLong()
     private val up = AtomicLong()
     private val down = AtomicLong()
@@ -35,6 +39,8 @@ class ProxyStats {
     fun ws() = ws.incrementAndGet()
     fun tcpFallback() = tcp.incrementAndGet()
     fun cf() = cf.incrementAndGet()
+    fun poolHit() = poolHit.incrementAndGet()
+    fun poolMiss() = poolMiss.incrementAndGet()
     fun badHandshake() = bad.incrementAndGet()
     fun addUp(n: Long) = up.addAndGet(n)
     fun addDown(n: Long) = down.addAndGet(n)
@@ -45,6 +51,8 @@ class ProxyStats {
         wsConnections = ws.get(),
         tcpFallbackConnections = tcp.get(),
         cfConnections = cf.get(),
+        poolHits = poolHit.get(),
+        poolMisses = poolMiss.get(),
         badHandshakes = bad.get(),
         bytesUp = up.get(),
         bytesDown = down.get(),

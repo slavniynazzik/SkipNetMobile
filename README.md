@@ -26,6 +26,9 @@ VPN** и не расшифровывает переписку: MTProto оста�
 - прямое WebSocket‑подключение к `kws{dc}.web.telegram.org` с SNI и domain fronting;
 - **Cloudflare fallback**: подключение к edge‑IP Cloudflare с нужным `kws`‑доменом
   в Host/SNI — работает даже при заблокированном DNS, DoH и TLS к Cloudflare;
+- **пул прямых WebSocket‑соединений**: до 4 готовых соединений на каждый DC и
+  медиа‑канал, прогрев при запуске, выдача из пула без задержки, ротация через
+  120 с и экспоненциальный backoff при неудачах (1 с … 1 ч);
 - **Cloudflare Worker fallback**: свой Worker (`*.workers.dev` или любой домен)
   принимает WebSocket и сам подключается к IP дата‑центра Telegram — обходит
   блокировку публичных CF‑доменов и Telegram;
@@ -221,8 +224,8 @@ export default {
 - Fake TLS (`ee`‑секрет) не используется: он нужен для подключения к
   **внешнему** прокси через DPI, а локальный listener доступен только с самого
   телефона по loopback.
-- Нет пула WebSocket‑соединений и HTTP/2‑мультиплексирования медиа: каждое
-  клиентское подключение открывает собственный upstream.
+- Нет HTTP/2‑мультиплексирования медиа: каждое клиентское подключение берёт
+  отдельный WS из пула или открывает новый upstream.
 - Список CF‑доменов обновляется из GitHub раз в сутки при запуске; если GitHub
   недоступен, остаётся кэш и встроенный список (домены со временем умирают).
 - IPv6 listener не используется.
@@ -245,6 +248,9 @@ export default {
 - `CF worker через wss://…` — используется настроенный Worker, публичные CF‑домены
   и Telegram недоступны напрямую.
 - `CF worker недоступен` — проверьте домен Worker‑а; повтор через минуту.
+- `WS pool: DC2 hit (age=3s)` — соединение взято из пула (быстро, без handshake).
+- `WS pool: DC2 refill failed, retry in 8s` — прямой маршрут недоступен, пул
+  временно перестал прогреваться.
 - `CF-домены обновлены: N шт.` — список с GitHub успешно применён.
 - `CF-домены: GitHub недоступен, используется кэш` — сеть блокирует GitHub;
   можно добавить свои домены в «Параметрах».
@@ -258,7 +264,7 @@ core/   — Kotlin/JVM движок прокси без Android‑зависим
   MsgSplitter.kt    — нарезка transport‑пакетов
   RawWebSocket.kt   — минимальный RFC 6455 клиент
   CfDomainUpdater.kt — загрузка/декодирование списка CF‑доменов
-  Upstream.kt       — direct WS / Cloudflare / TCP fallback
+  Upstream.kt       — пул WS / direct / Cloudflare Worker / CF / TCP fallback
   ProxyEngine.kt    — accept loop и bridge
 ```
 

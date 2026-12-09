@@ -5,6 +5,11 @@ import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.ArrayDeque
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 internal interface Upstream : Closeable {
@@ -32,6 +37,8 @@ internal class WsUpstream(
     override fun recv(): ByteArray? = ws.recv()
 
     override fun close() = ws.close()
+
+    fun isClosed(): Boolean = ws.isClosed()
 }
 
 internal class TcpUpstream(private val socket: Socket) : Upstream {
@@ -91,7 +98,39 @@ internal class TcpUpstream(private val socket: Socket) : Upstream {
 internal class UpstreamConnector(
     private val config: ProxyConfig,
     private val log: ProxyLog,
+    private val stats: ProxyStats,
 ) {
+    private data class PoolKey(val dc: Int, val media: Boolean)
+    private class PoolEntry(val ws: WsUpstream, val createdAt: Long)
+    private data class PoolFailure(val count: Int, val retryAt: Long)
+
+    private val poolLock = Any()
+    private val poolSlots = HashMap<PoolKey, ArrayDeque<PoolEntry>>()
+    private val poolRefilling = HashSet<PoolKey>()
+    private val poolFailures = HashMap<PoolKey, PoolFailure>()
+
+    /** Background dialer for pool refills; separate from rotation so one slow DC cannot block it. */
+    private val poolExecutor: ExecutorService? =
+        if (config.poolSize > 0) Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "skipnet-ws-pool").apply { isDaemon = true }
+        } else null
+
+    private val poolRotation: ScheduledExecutorService? =
+        if (config.poolSize > 0) Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "skipnet-ws-pool-rotate").apply { isDaemon = true }
+        } else null
+
+    @Volatile private var poolClosed = false
+
+    init {
+        poolRotation?.scheduleWithFixedDelay(
+            { rotatePool() },
+            POOL_CHECK_INTERVAL_MS,
+            POOL_CHECK_INTERVAL_MS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
     /** After a failed direct attempt, skip the (blocked) direct route for a while. */
     @Volatile private var fallbackUntil = 0L
 
@@ -131,11 +170,211 @@ internal class UpstreamConnector(
 
     fun domainCount(): Int = cfDomains.size
 
+    /** Pre-connect a few direct WebSockets so the first Telegram clients are instant. */
+    fun warmup() {
+        if (config.poolSize <= 0 || poolClosed) return
+        var dcs = 0
+        for ((dc, target) in config.dcRedirects) {
+            if (target.isBlank()) continue
+            dcs++
+            scheduleRefill(dc, false)
+            scheduleRefill(dc, true)
+        }
+        if (dcs > 0) log.info("WS pool: предзапуск для $dcs DC (${config.poolSize} на слот)")
+    }
+
+    /** Stops pool threads and closes idle sockets. Called when the engine stops. */
+    fun close() {
+        poolClosed = true
+        poolRotation?.shutdownNow()
+        poolExecutor?.shutdownNow()
+        val idle = ArrayList<WsUpstream>()
+        synchronized(poolLock) {
+            for (queue in poolSlots.values) {
+                while (queue.isNotEmpty()) idle.add(queue.removeFirst().ws)
+            }
+            poolSlots.clear()
+            poolRefilling.clear()
+            poolFailures.clear()
+        }
+        for (ws in idle) {
+            try {
+                ws.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun takePooled(dc: Int, isMedia: Boolean): WsUpstream? {
+        if (config.poolSize <= 0 || poolClosed) return null
+        val key = PoolKey(dc, isMedia)
+        val now = System.currentTimeMillis()
+        val stale = ArrayList<WsUpstream>()
+        var hit: WsUpstream? = null
+        var age = 0L
+        synchronized(poolLock) {
+            val queue = poolSlots[key]
+            while (queue != null && queue.isNotEmpty()) {
+                val entry = queue.removeFirst()
+                val entryAge = now - entry.createdAt
+                if (entryAge >= POOL_REUSE_MAX_AGE_MS || entry.ws.isClosed()) {
+                    stale.add(entry.ws)
+                    continue
+                }
+                hit = entry.ws
+                age = entryAge
+                break
+            }
+            if (hit != null) stats.poolHit() else stats.poolMiss()
+        }
+        for (ws in stale) {
+            try {
+                ws.close()
+            } catch (_: Exception) {
+            }
+        }
+        hit?.let {
+            log.debug("WS pool: DC$dc${if (isMedia) " media" else ""} hit (age=${age / 1000}s)")
+        }
+        scheduleRefill(dc, isMedia)
+        return hit
+    }
+
+    private fun scheduleRefill(dc: Int, isMedia: Boolean) {
+        val executor = poolExecutor ?: return
+        if (poolClosed) return
+        val key = PoolKey(dc, isMedia)
+        val now = System.currentTimeMillis()
+        synchronized(poolLock) {
+            if (key in poolRefilling) return
+            if ((poolSlots[key]?.size ?: 0) >= config.poolSize) return
+            val failure = poolFailures[key]
+            if (failure != null && now < failure.retryAt) return
+            poolRefilling.add(key)
+        }
+        try {
+            executor.execute { refill(key) }
+        } catch (_: Exception) {
+            synchronized(poolLock) { poolRefilling.remove(key) }
+        }
+    }
+
+    private fun refill(key: PoolKey) {
+        try {
+            if (poolClosed) return
+            val needed = config.poolSize - poolSlotsSize(key)
+            val deadline = System.currentTimeMillis() + POOL_REFILL_BUDGET_MS
+            var connected = 0
+            for (i in 0 until needed) {
+                if (poolClosed || System.currentTimeMillis() >= deadline) break
+                val ws = dialDirect(key.dc, key.media) ?: break
+                if (poolClosed) {
+                    try {
+                        ws.close()
+                    } catch (_: Exception) {
+                    }
+                    break
+                }
+                val accepted = synchronized(poolLock) {
+                    val queue = poolSlots.getOrPut(key) { ArrayDeque() }
+                    if (queue.size < POOL_MAX_SLOT) {
+                        queue.addLast(PoolEntry(ws, System.currentTimeMillis()))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (accepted) {
+                    connected++
+                } else {
+                    try {
+                        ws.close()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            synchronized(poolLock) {
+                if (connected > 0) {
+                    poolFailures.remove(key)
+                } else {
+                    val count = (poolFailures[key]?.count ?: 0) + 1
+                    val shift = (count - 1).coerceAtMost(12)
+                    val delay = minOf(POOL_BACKOFF_INITIAL_MS shl shift, POOL_BACKOFF_MAX_MS)
+                    poolFailures[key] = PoolFailure(count, System.currentTimeMillis() + delay)
+                    log.info("WS pool: DC${key.dc}${if (key.media) " media" else ""} refill failed, retry in ${delay / 1000}s")
+                }
+                poolRefilling.remove(key)
+            }
+            if (connected > 0) {
+                log.debug("WS pool: DC${key.dc}${if (key.media) " media" else ""} готово $connected")
+            }
+        } catch (t: Throwable) {
+            synchronized(poolLock) { poolRefilling.remove(key) }
+            log.warn("WS pool: ${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    private fun poolSlotsSize(key: PoolKey): Int = synchronized(poolLock) {
+        poolSlots[key]?.size ?: 0
+    }
+
+    private fun rotatePool() {
+        if (poolClosed) return
+        val now = System.currentTimeMillis()
+        val stale = ArrayList<WsUpstream>()
+        val refill = ArrayList<PoolKey>()
+        synchronized(poolLock) {
+            for ((key, queue) in poolSlots) {
+                val iterator = queue.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (now - entry.createdAt >= POOL_REUSE_MAX_AGE_MS || entry.ws.isClosed()) {
+                        iterator.remove()
+                        stale.add(entry.ws)
+                    }
+                }
+                if (queue.size < config.poolSize) {
+                    refill.add(key)
+                }
+            }
+        }
+        for (ws in stale) {
+            try {
+                ws.close()
+            } catch (_: Exception) {
+            }
+        }
+        if (stale.isNotEmpty()) log.debug("WS pool: удалено ${stale.size} устаревших")
+        for (key in refill) scheduleRefill(key.dc, key.media)
+    }
+
+    /** Fetches a fresh direct (non-CF) WebSocket for the pool. */
+    private fun dialDirect(dc: Int, isMedia: Boolean): WsUpstream? {
+        val targetIp = config.dcRedirects[dc] ?: return null
+        val domains = wsDomains(dc, isMedia)
+        val timeout = minOf(config.connectTimeoutMs, POOL_CONNECT_TIMEOUT_MS)
+        for (domain in domains) {
+            tryWs(targetIp, domain, domain, "/apiws", timeoutMs = timeout, kind = UpstreamKind.WS_DIRECT)
+                ?.let { return it }
+            tryWs(targetIp, domain, FRONTING_SNI, "/apiws", timeoutMs = timeout, kind = UpstreamKind.WS_DIRECT)
+                ?.let { return it }
+        }
+        return null
+    }
+
     fun connect(dc: Int, isMedia: Boolean, isTestDc: Boolean): Upstream? {
         val targetIp = config.dcRedirects[dc]
         val path = if (isTestDc) "/apiws_test" else "/apiws"
         val suffix = if (isMedia) " media" else ""
         val now = System.currentTimeMillis()
+
+        if (!isTestDc) {
+            val pooled = takePooled(dc, isMedia)
+            if (pooled != null) {
+                fallbackUntil = 0
+                return pooled
+            }
+        }
 
         if (targetIp != null && now >= fallbackUntil) {
             val domains = wsDomains(dc, isMedia)
@@ -147,7 +386,7 @@ internal class UpstreamConnector(
                     fallbackUntil = 0
                     return normal
                 }
-                val fronted = tryWs(targetIp, domain, "sprinthost.ru", path, timeoutMs = directTimeout)
+                val fronted = tryWs(targetIp, domain, FRONTING_SNI, path, timeoutMs = directTimeout)
                 if (fronted != null) {
                     fallbackUntil = 0
                     return fronted
@@ -384,6 +623,28 @@ internal class UpstreamConnector(
 
         /** Do not retry a broken worker on every client for this long. */
         private const val CF_WORKER_COOLDOWN_MS = 60_000L
+
+        /** Domain fronting SNI used for direct Telegram attempts (as upstream). */
+        private const val FRONTING_SNI = "sprinthost.ru"
+
+        /** Idle WS lifetime before rotation drops it. */
+        private const val POOL_REUSE_MAX_AGE_MS = 120_000L
+
+        /** How often the pool checks for expired connections. */
+        private const val POOL_CHECK_INTERVAL_MS = 5_000L
+
+        /** Per-connection timeout while filling the pool. */
+        private const val POOL_CONNECT_TIMEOUT_MS = 8_000
+
+        /** Stop filling one slot after this long and back off instead. */
+        private const val POOL_REFILL_BUDGET_MS = 30_000L
+
+        /** Refill backoff after a failed pool fill (1s…1h). */
+        private const val POOL_BACKOFF_INITIAL_MS = 1_000L
+        private const val POOL_BACKOFF_MAX_MS = 3_600_000L
+
+        /** Hard cap per DC/media slot, independent of the configured pool size. */
+        private const val POOL_MAX_SLOT = 16
 
         /** Escalating CF connect timeouts, mirroring upstream. */
         private val CF_CONNECT_TIMEOUTS = intArrayOf(3_000, 3_000, 5_000, 5_000, 10_000)

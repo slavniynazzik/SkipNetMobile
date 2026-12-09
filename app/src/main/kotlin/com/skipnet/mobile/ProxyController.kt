@@ -37,6 +37,7 @@ object ProxyController {
     private const val KEY_PORT = "port"
     private const val KEY_CF = "fallback_cf"
     private const val KEY_TCP = "fallback_tcp"
+    private const val KEY_POOL = "ws_pool"
     private const val KEY_DEBUG = "debug_logs"
     private const val KEY_CF_DOMAINS = "cf_domains"
     private const val KEY_CF_WORKER = "cf_worker_domains"
@@ -80,6 +81,7 @@ object ProxyController {
         if (!prefs.contains(KEY_PORT)) prefs.edit().putInt(KEY_PORT, 1443).apply()
         if (!prefs.contains(KEY_CF)) prefs.edit().putBoolean(KEY_CF, true).apply()
         if (!prefs.contains(KEY_TCP)) prefs.edit().putBoolean(KEY_TCP, true).apply()
+        if (!prefs.contains(KEY_POOL)) prefs.edit().putBoolean(KEY_POOL, true).apply()
         initialized = true
         addLog(LogLevel.INFO, "SkipNetMobile готов. Откройте настройки или запустите прокси.")
     }
@@ -97,6 +99,7 @@ object ProxyController {
             fallbackTcp = prefs.getBoolean(KEY_TCP, true),
             cfDomains = mergedCfDomains(),
             cfWorkerDomains = cfWorkerDomains(),
+            poolSize = if (prefs.getBoolean(KEY_POOL, true)) 4 else 0,
             debugLogs = prefs.getBoolean(KEY_DEBUG, false),
         )
     }
@@ -227,6 +230,7 @@ object ProxyController {
         debugLogs: Boolean,
         cfDomainsText: String,
         cfWorkerText: String = "",
+        poolEnabled: Boolean = true,
     ): Result<Unit> {
         checkInitialized()
         if (port !in 1..65535) {
@@ -238,6 +242,7 @@ object ProxyController {
             .putInt(KEY_PORT, port)
             .putBoolean(KEY_CF, fallbackCf)
             .putBoolean(KEY_TCP, fallbackTcp)
+            .putBoolean(KEY_POOL, poolEnabled)
             .putBoolean(KEY_DEBUG, debugLogs)
             .putString(KEY_CF_DOMAINS, domains.joinToString(","))
             .putString(KEY_CF_WORKER, workers.joinToString(","))
