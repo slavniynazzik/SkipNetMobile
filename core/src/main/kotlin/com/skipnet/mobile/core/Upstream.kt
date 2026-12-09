@@ -17,6 +17,7 @@ internal interface Upstream : Closeable {
 internal enum class UpstreamKind {
     WS_DIRECT,
     WS_CF,
+    WS_WORKER,
     TCP_FALLBACK,
 }
 
@@ -111,6 +112,15 @@ internal class UpstreamConnector(
     /** Live CF domain list; can be replaced at runtime after a GitHub refresh. */
     @Volatile private var cfDomains: List<String> = config.cfDomains
 
+    /** User-provided Cloudflare Worker domains (`*.workers.dev` or custom). */
+    @Volatile private var workerDomains: List<String> = config.cfWorkerDomains
+
+    /** Remember which worker actually works so later connections skip the rest. */
+    @Volatile private var goodWorker: String? = null
+
+    /** Back off from a misconfigured/unreachable worker instead of stalling every client. */
+    @Volatile private var workerBlockedUntil = 0L
+
     fun updateCfDomains(domains: List<String>) {
         val cleaned = domains
             .map { it.trim().lowercase() }
@@ -146,6 +156,25 @@ internal class UpstreamConnector(
             // Direct route is blocked; skip it for a while so clients are not stalled.
             fallbackUntil = now + 120_000
             log.info("DC$dc$suffix: прямой WS недоступен, перехожу на fallback")
+        }
+
+        // Cloudflare Worker fallback (upstream `--cfproxy-worker-domain`).
+        // A worker relays to the real DC IP from Cloudflare's network, so it
+        // works even when the carrier blocks both Telegram and the public CF
+        // proxy domains. It is the preferred fallback when configured.
+        if (workerDomains.isNotEmpty() && now >= workerBlockedUntil) {
+            val workerIp = if (isTestDc) {
+                DC_TEST_IPS[dc] ?: config.dcRedirects[dc]
+            } else {
+                ProxyConfig.DC_DEFAULT_IPS[dc] ?: config.dcRedirects[dc]
+            }
+            if (workerIp != null) {
+                val ws = tryCfWorker(dc, workerIp)
+                if (ws != null) {
+                    fallbackUntil = System.currentTimeMillis() + 120_000
+                    return ws
+                }
+            }
         }
 
         if (config.fallbackCf && !isTestDc) {
@@ -206,6 +235,37 @@ internal class UpstreamConnector(
                 }
             }
         }
+        return null
+    }
+
+    private fun tryCfWorker(dc: Int, dstIp: String): WsUpstream? {
+        val path = "/apiws?dst=$dstIp&dc=$dc"
+        val preferred = goodWorker
+        val bases = if (preferred != null && preferred in workerDomains) {
+            listOf(preferred) + (workerDomains - preferred).shuffled()
+        } else {
+            workerDomains.shuffled()
+        }
+        val timeout = minOf(config.connectTimeoutMs, CF_WORKER_TIMEOUT_MS)
+        for (domain in bases) {
+            // Mirror upstream: TLS first, then plain ws:// on port 80.
+            for (secure in booleanArrayOf(true, false)) {
+                val ws = tryWs(
+                    domain, domain, domain, path,
+                    secure = secure,
+                    timeoutMs = timeout,
+                    kind = UpstreamKind.WS_WORKER,
+                )
+                if (ws != null) {
+                    goodWorker = domain
+                    workerBlockedUntil = 0
+                    log.info("DC$dc: CF worker через ${if (secure) "wss" else "ws"}://$domain")
+                    return ws
+                }
+            }
+        }
+        workerBlockedUntil = System.currentTimeMillis() + CF_WORKER_COOLDOWN_MS
+        log.warn("DC$dc: CF worker недоступен")
         return null
     }
 
@@ -318,6 +378,12 @@ internal class UpstreamConnector(
 
         /** Per-connection timeout for CF edge probes. */
         private const val CF_EDGE_TIMEOUT_MS = 10_000
+
+        /** Per-connection timeout for Cloudflare Worker probes. */
+        private const val CF_WORKER_TIMEOUT_MS = 10_000
+
+        /** Do not retry a broken worker on every client for this long. */
+        private const val CF_WORKER_COOLDOWN_MS = 60_000L
 
         /** Escalating CF connect timeouts, mirroring upstream. */
         private val CF_CONNECT_TIMEOUTS = intArrayOf(3_000, 3_000, 5_000, 5_000, 10_000)

@@ -14,6 +14,7 @@ data class ProxyConfig(
     val fallbackCf: Boolean = true,
     val fallbackTcp: Boolean = true,
     val cfDomains: List<String> = DEFAULT_CF_DOMAINS,
+    val cfWorkerDomains: List<String> = emptyList(),
     val connectTimeoutMs: Int = 10_000,
     val debugLogs: Boolean = false,
 ) {

@@ -65,7 +65,9 @@ class ProxyEngine(
             log.info("SkipNetMobile запущен: ${config.endpoint()}")
             log.info("Ссылка: ${config.telegramLink()}")
             log.info("DC: ${config.dcRedirects.entries.joinToString { "DC${it.key}=${it.value}" }}")
-            log.info("CF fallback: ${if (config.fallbackCf) "вкл (${config.cfDomains.size} доменов)" else "выкл"}, TCP fallback: ${if (config.fallbackTcp) "вкл" else "выкл"}")
+            log.info("CF fallback: ${if (config.fallbackCf) "вкл (${config.cfDomains.size} доменов)" else "выкл"}, " +
+                "CF worker: ${if (config.cfWorkerDomains.isEmpty()) "выкл" else "вкл (${config.cfWorkerDomains.size})"}, " +
+                "TCP fallback: ${if (config.fallbackTcp) "вкл" else "выкл"}")
             true
         } catch (t: Throwable) {
             running.set(false)
@@ -189,6 +191,10 @@ class ProxyEngine(
             when (upstream.kind) {
                 UpstreamKind.WS_DIRECT -> stats.ws()
                 UpstreamKind.WS_CF -> {
+                    stats.ws()
+                    stats.cf()
+                }
+                UpstreamKind.WS_WORKER -> {
                     stats.ws()
                     stats.cf()
                 }

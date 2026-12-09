@@ -39,6 +39,7 @@ object ProxyController {
     private const val KEY_TCP = "fallback_tcp"
     private const val KEY_DEBUG = "debug_logs"
     private const val KEY_CF_DOMAINS = "cf_domains"
+    private const val KEY_CF_WORKER = "cf_worker_domains"
     private const val KEY_CF_AUTO = "cf_domains_auto"
     private const val KEY_CF_AUTO_AT = "cf_domains_updated_at"
     const val MAX_LOGS = 400
@@ -95,6 +96,7 @@ object ProxyController {
             fallbackCf = prefs.getBoolean(KEY_CF, true),
             fallbackTcp = prefs.getBoolean(KEY_TCP, true),
             cfDomains = mergedCfDomains(),
+            cfWorkerDomains = cfWorkerDomains(),
             debugLogs = prefs.getBoolean(KEY_DEBUG, false),
         )
     }
@@ -103,6 +105,14 @@ object ProxyController {
         checkInitialized()
         return prefs.getString(KEY_CF_DOMAINS, "") ?: ""
     }
+
+    fun cfWorkerDomainsText(): String {
+        checkInitialized()
+        return prefs.getString(KEY_CF_WORKER, "") ?: ""
+    }
+
+    private fun cfWorkerDomains(): List<String> =
+        parseDomains(prefs.getString(KEY_CF_WORKER, "") ?: "")
 
     /** Human-readable state of the auto-updated domain list for the settings UI. */
     fun cfDomainsSummary(): String {
@@ -204,8 +214,10 @@ object ProxyController {
 
     fun isRunning(): Boolean = engine != null
 
+    fun currentStats(): StatsSnapshot = engine?.statsSnapshot() ?: StatsSnapshot()
+
     fun refreshStats() {
-        _stats.value = engine?.statsSnapshot() ?: StatsSnapshot()
+        _stats.value = currentStats()
     }
 
     fun updateConfig(
@@ -214,18 +226,21 @@ object ProxyController {
         fallbackTcp: Boolean,
         debugLogs: Boolean,
         cfDomainsText: String,
+        cfWorkerText: String = "",
     ): Result<Unit> {
         checkInitialized()
         if (port !in 1..65535) {
             return Result.failure(IllegalArgumentException("Порт должен быть от 1 до 65535"))
         }
         val domains = parseDomains(cfDomainsText)
+        val workers = parseDomains(cfWorkerText)
         prefs.edit()
             .putInt(KEY_PORT, port)
             .putBoolean(KEY_CF, fallbackCf)
             .putBoolean(KEY_TCP, fallbackTcp)
             .putBoolean(KEY_DEBUG, debugLogs)
             .putString(KEY_CF_DOMAINS, domains.joinToString(","))
+            .putString(KEY_CF_WORKER, workers.joinToString(","))
             .apply()
         addLog(LogLevel.INFO, "Настройки сохранены")
         if (!isRunning()) return Result.success(Unit)

@@ -759,6 +759,7 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
     var tcp by remember(config) { mutableStateOf(config.fallbackTcp) }
     var debug by remember(config) { mutableStateOf(config.debugLogs) }
     var cfDomains by remember(config) { mutableStateOf(ProxyController.cfDomainsText()) }
+    var workerDomains by remember(config) { mutableStateOf(ProxyController.cfWorkerDomainsText()) }
     var domainStatus by remember { mutableStateOf(ProxyController.cfDomainsSummary()) }
     var domainsRefreshing by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
@@ -874,6 +875,24 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
         }
 
         CardBox {
+            CardTitle("Cloudflare Worker")
+            Spacer(Modifier.height(14.dp))
+            DarkTextField(
+                value = workerDomains,
+                onValueChange = { workerDomains = it },
+                label = "Домены Worker (по одному в строке)",
+                singleLine = false,
+                minLines = 2,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Необязательно. Свой Worker помогает, когда публичные CF-домены заблокированы: прокси подключается к Worker, а тот — к серверам Telegram. Код Worker-а есть в README.",
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        CardBox {
             CardTitle("Секрет")
             Spacer(Modifier.height(14.dp))
             SecretField(config.secretHex, showSecret, onToggle = { showSecret = !showSecret })
@@ -904,6 +923,7 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
                     fallbackTcp = tcp,
                     debugLogs = debug,
                     cfDomainsText = cfDomains,
+                    cfWorkerText = workerDomains,
                 ).onSuccess {
                     onSaved(ProxyController.currentConfig())
                     Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()

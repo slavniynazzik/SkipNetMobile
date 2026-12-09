@@ -26,6 +26,9 @@ VPN** и не расшифровывает переписку: MTProto оста�
 - прямое WebSocket‑подключение к `kws{dc}.web.telegram.org` с SNI и domain fronting;
 - **Cloudflare fallback**: подключение к edge‑IP Cloudflare с нужным `kws`‑доменом
   в Host/SNI — работает даже при заблокированном DNS, DoH и TLS к Cloudflare;
+- **Cloudflare Worker fallback**: свой Worker (`*.workers.dev` или любой домен)
+  принимает WebSocket и сам подключается к IP дата‑центра Telegram — обходит
+  блокировку публичных CF‑доменов и Telegram;
 - автоматический выбор `wss://` (443) или `ws://` (80): приложение ведёт
   статистику успехов и не тратит время на заблокированный транспорт;
 - «липкий» fallback: после отказа прямой маршрут временно пропускается;
@@ -36,8 +39,9 @@ VPN** и не расшифровывает переписку: MTProto оста�
 - TCP fallback на IP дата‑центров;
 - приём нескольких секретов: старая `tg://proxy`‑ссылка не вызывает вечный
   цикл ошибок handshake;
-- foreground‑сервис с кнопкой остановки в уведомлении;
-- журнал, статистика, настройки порта, маршрутов, CF‑доменов и секрета;
+- foreground‑сервис с кнопками «Остановить» и «Перезапустить» и живой
+  статистикой «Принято / Отдано» в уведомлении;
+- журнал, статистика, настройки порта, маршрутов, CF‑доменов, Worker и секрета;
 - тёмный интерфейс в стиле десктопного SkipNet, включая его фон с объёмными
   фигурами;
 
@@ -46,6 +50,7 @@ VPN** и не расшифровывает переписку: MTProto оста�
 ```
 Telegram ──MTProto (localhost)──▶ SkipNetMobile ──WebSocket──▶ Telegram DC
                                                    │
+                                                   └─ fallback: Cloudflare Worker
                                                    └─ fallback: Cloudflare (wss/ws)
                                                    └─ fallback: TCP :443
 ```
@@ -122,6 +127,85 @@ tg://proxy?server=127.0.0.1&port=1443&secret=dd<32 hex>
 
 При смене порта или секрета ссылку в Telegram нужно добавить заново.
 
+## Свой Cloudflare Worker (если провайдер блокирует CF‑домены)
+
+Некоторые операторы блокируют публичные `kws*`‑домены Cloudflare и порт 80
+целиком. В этом случае помогает собственный Worker: приложение подключается к
+нему по `wss://`, а Worker открывает TCP‑соединение к нужному IP Telegram.
+
+1. Создайте бесплатный аккаунт Cloudflare и приложение
+   **Compute → Workers & Pages → Create → Hello World**.
+2. Замените код на приведённый ниже и нажмите **Deploy**.
+3. Скопируйте домен вида `random-symbols-1234.username.workers.dev`.
+4. Вставьте его в «Настройки → Cloudflare Worker» (можно несколько через
+   запятую) и сохраните.
+
+```javascript
+import { connect } from "cloudflare:sockets";
+
+function toBytes(data) {
+	if (data instanceof ArrayBuffer) return new Uint8Array(data);
+	if (typeof data === "string") return new TextEncoder().encode(data);
+	if (data && typeof data.arrayBuffer === "function") {
+		return data.arrayBuffer().then((ab) => new Uint8Array(ab));
+	}
+	return new Uint8Array();
+}
+
+export default {
+	async fetch(request) {
+		if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
+			return new Response("Expected websocket", { status: 426 });
+		}
+		const url = new URL(request.url);
+		if (url.pathname !== "/apiws") {
+			return new Response("Not found", { status: 404 });
+		}
+		const dst = url.searchParams.get("dst");
+		const pair = new WebSocketPair();
+		const client = pair[0];
+		const server = pair[1];
+		server.accept();
+
+		const socket = connect({ hostname: dst, port: 443 });
+		const tcpReader = socket.readable.getReader();
+		const tcpWriter = socket.writable.getWriter();
+
+		server.addEventListener("message", async (event) => {
+			try {
+				await tcpWriter.write(await toBytes(event.data));
+			} catch {
+				try { server.close(1011, "tcp write failed"); } catch {}
+			}
+		});
+		server.addEventListener("close", async () => {
+			try { await tcpWriter.close(); } catch {}
+			try { socket.close(); } catch {}
+		});
+
+		(async () => {
+			try {
+				while (true) {
+					const { value, done } = await tcpReader.read();
+					if (done) break;
+					if (value) server.send(value);
+				}
+			} catch {
+			} finally {
+				try { server.close(); } catch {}
+				try { tcpReader.releaseLock(); } catch {}
+				try { socket.close(); } catch {}
+			}
+		})();
+
+		return new Response(null, { status: 101, webSocket: client });
+	},
+};
+```
+
+Бесплатный тариф Worker имеет суточный лимит запросов; прокси сам временно
+отключает домен, если Worker вернул ошибку/лимит, и пробует следующий.
+
 ## Безопасность и приватность
 
 - приложение не является VPN и не перехватывает системный трафик;
@@ -142,8 +226,8 @@ tg://proxy?server=127.0.0.1&port=1443&secret=dd<32 hex>
 - Список CF‑доменов обновляется из GitHub раз в сутки при запуске; если GitHub
   недоступен, остаётся кэш и встроенный список (домены со временем умирают).
 - IPv6 listener не используется.
-- Если оператор блокирует DNS, Cloudflare и прямой TCP одновременно, обход
-  невозможен без внешнего VPN.
+- Если оператор блокирует DNS, Cloudflare и прямой TCP одновременно, помогает
+  собственный Cloudflare Worker (см. выше) или внешний VPN.
 
 ## Диагностика
 
@@ -158,6 +242,9 @@ tg://proxy?server=127.0.0.1&port=1443&secret=dd<32 hex>
   используется Cloudflare.
 - `TLS к Cloudflare заблокирован, перехожу на ws://` — оператор режет TLS к CF;
   приложение автоматически переходит на порт 80.
+- `CF worker через wss://…` — используется настроенный Worker, публичные CF‑домены
+  и Telegram недоступны напрямую.
+- `CF worker недоступен` — проверьте домен Worker‑а; повтор через минуту.
 - `CF-домены обновлены: N шт.` — список с GitHub успешно применён.
 - `CF-домены: GitHub недоступен, используется кэш` — сеть блокирует GitHub;
   можно добавить свои домены в «Параметрах».
