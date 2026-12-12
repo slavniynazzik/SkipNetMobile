@@ -20,7 +20,7 @@ data class ProxyConfig(
     val debugLogs: Boolean = false,
 ) {
     init {
-        require(host.isNotBlank()) { "host must not be blank" }
+        require(host == "127.0.0.1" || host == "::1") { "host must be a loopback address" }
         require(port in 1..65535) { "port must be in 1..65535" }
         require(secretHex.length == 32 && secretHex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
             "secret must be exactly 32 hex characters"
@@ -55,14 +55,5 @@ data class ProxyConfig(
         )
 
         val DEFAULT_CF_DOMAINS: List<String> = CfDomains.decoded()
-
-        /**
-         * Secrets from earlier `tg://proxy` links that Telegram may still have
-         * stored. Accepted in addition to the configured one so a stale link
-         * does not cause an endless handshake-error loop.
-         */
-        val LEGACY_SECRETS: List<String> = listOf(
-            "3e07c1a8042881c12e882cd32c1a7a80",
-        )
     }
 }

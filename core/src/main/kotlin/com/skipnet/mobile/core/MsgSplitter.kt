@@ -75,6 +75,7 @@ internal class MsgSplitter(private val protoInt: Int) {
         }
         if (payloadLen <= 0) return 0
         val packetLen = headerLen + payloadLen
+        if (packetLen > MAX_PACKET_LEN) return 0
         if (available < packetLen) return null
         return packetLen
     }
@@ -87,13 +88,22 @@ internal class MsgSplitter(private val protoInt: Int) {
             (plainBuf.byteAt(offset + 3) shl 24)) and 0x7FFFFFFF
         if (payloadLen <= 0) return 0
         val packetLen = 4 + payloadLen
+        if (packetLen > MAX_PACKET_LEN) return 0
         if (available < packetLen) return null
         return packetLen
     }
 
+    /**
+     * Rejects absurd packet lengths instead of buffering until they arrive.
+     * Matches the 16 MiB WebSocket frame cap; larger ads are treated as an
+     * unsupported transport and passed through unchanged.
+     */
+    private companion object {
+        const val MAX_PACKET_LEN = 16 * 1024 * 1024
+    }
+
     /** Growable FIFO of bytes with amortized O(1) append/consume. */
-    private class ByteQueue {
-        private var buffer = ByteArray(16 * 1024)
+    private class ByteQueue {        private var buffer = ByteArray(16 * 1024)
         private var head = 0
         private var tail = 0
 

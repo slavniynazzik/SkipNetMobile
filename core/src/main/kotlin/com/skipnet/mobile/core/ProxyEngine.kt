@@ -12,6 +12,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -28,13 +29,7 @@ class ProxyEngine(
     private val running = AtomicBoolean(false)
     private val sessions: MutableSet<Session> = Collections.synchronizedSet(HashSet())
     @Volatile private var executor = newExecutor()
-    private val secrets: List<ByteArray> = buildList {
-        add(config.secretBytes())
-        for (hex in ProxyConfig.LEGACY_SECRETS) {
-            if (hex.equals(config.secretHex, ignoreCase = true)) continue
-            add(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
-        }
-    }
+    private val secrets: List<ByteArray> = listOf(config.secretBytes())
     @Volatile private var lastBadHandshakeLogAt = 0L
     private val connector = UpstreamConnector(config, log, stats)
 
@@ -93,11 +88,16 @@ class ProxyEngine(
         sessions.clear()
         connector.close()
         executor.shutdownNow()
-        try {
-            executor.awaitTermination(2, TimeUnit.SECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
+        // Do not block the caller (often the Android main thread) waiting for
+        // connections stuck in the handshake phase; wait on a daemon thread.
+        val stopping = executor
+        Thread({
+            try {
+                stopping.awaitTermination(2, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }, "skipnet-stop").apply { isDaemon = true }.start()
         listener.onState(EngineStatus(EngineState.STOPPED, "Прокси остановлен"))
         log.info("SkipNetMobile остановлен")
     }
@@ -129,7 +129,15 @@ class ProxyEngine(
                     socket.close()
                     break
                 }
-                executor.execute { handleClient(socket) }
+                try {
+                    executor.execute { handleClient(socket) }
+                } catch (_: RejectedExecutionException) {
+                    // Shutdown raced with accept(): do not leak the socket.
+                    try {
+                        socket.close()
+                    } catch (_: Exception) {
+                    }
+                }
             } catch (t: Throwable) {
                 if (!running.get()) break
                 log.warn("accept: ${t.message ?: t.javaClass.simpleName}")

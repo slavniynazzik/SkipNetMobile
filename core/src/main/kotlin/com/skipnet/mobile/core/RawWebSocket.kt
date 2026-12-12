@@ -10,8 +10,10 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 
 class WsHandshakeException(
@@ -55,10 +57,17 @@ internal class RawWebSocket private constructor(
             when (opcode) {
                 OP_CLOSE -> {
                     closed = true
-                    try {
-                        socket.getOutputStream().write(buildFrame(OP_CLOSE, payload.copyOfRange(0, minOf(2, payload.size))))
-                        socket.getOutputStream().flush()
-                    } catch (_: Exception) {
+                    synchronized(this) {
+                        try {
+                            output.write(
+                                buildFrame(
+                                    OP_CLOSE,
+                                    payload.copyOfRange(0, minOf(2, payload.size)),
+                                ),
+                            )
+                            output.flush()
+                        } catch (_: Exception) {
+                        }
                     }
                     return null
                 }
@@ -202,12 +211,16 @@ internal class RawWebSocket private constructor(
                     if (!isIpLiteral(serverName)) {
                         params.serverNames = listOf(SNIHostName(serverName))
                     }
-                    // Mirror upstream: verify the certificate chain always, but
-                    // hostname only when we are not doing domain fronting.
+                    // Always authenticate the TLS peer. Without fronting the
+                    // JSSE check verifies the certificate against the SNI name.
+                    // With fronting the SNI differs from the Host header, so we
+                    // verify manually below against the expected names instead
+                    // of accepting any CA-signed certificate.
                     params.endpointIdentificationAlgorithm = if (fronting) null else "HTTPS"
                     ssl.sslParameters = params
                     ssl.soTimeout = timeoutMs
                     ssl.startHandshake()
+                    if (fronting) verifyHostname(ssl, domain, serverName)
                     ssl
                 } else {
                     plain
@@ -310,7 +323,8 @@ internal class RawWebSocket private constructor(
         private fun sha1(data: ByteArray): ByteArray =
             MessageDigest.getInstance("SHA-1").digest(data)
 
-        private fun readLine(input: BufferedInputStream): String? {            val buf = ByteArrayOutputStream()
+        private fun readLine(input: BufferedInputStream): String? {
+            val buf = ByteArrayOutputStream()
             while (true) {
                 val b = input.read()
                 if (b < 0) return if (buf.size() == 0) null else buf.toString("UTF-8")
@@ -325,6 +339,54 @@ internal class RawWebSocket private constructor(
             if (value.contains(':')) return true
             val parts = value.split('.')
             return parts.size == 4 && parts.all { it.toIntOrNull()?.let { n -> n in 0..255 } == true }
+        }
+
+        /**
+         * Verifies the peer certificate against at least one of [names].
+         *
+         * Used for domain fronting where the TLS SNI and the HTTP Host differ:
+         * both names are legitimate identities for this connection, so a
+         * certificate for either one authenticates the peer. This prevents the
+         * previous "accept any CA-signed certificate" behaviour.
+         */
+        private fun verifyHostname(ssl: SSLSocket, vararg names: String) {
+            val cert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
+                ?: throw SSLPeerUnverifiedException("no peer certificate")
+            val candidates = names.filter { it.isNotBlank() && !isIpLiteral(it) }
+            val matched = candidates.any { name -> matchesHostname(cert, name) }
+            if (!matched) {
+                throw SSLPeerUnverifiedException(
+                    "certificate does not match ${candidates.joinToString(" / ")}",
+                )
+            }
+        }
+
+        private fun matchesHostname(cert: X509Certificate, host: String): Boolean {
+            val lowerHost = host.lowercase().trimEnd('.')
+            val sanNames = cert.subjectAlternativeNames
+                ?.mapNotNull { entry ->
+                    // type 2 = dNSName
+                    if (entry.size >= 2 && entry[0] == 2) (entry[1] as? String)?.lowercase() else null
+                }
+                .orEmpty()
+            if (sanNames.isNotEmpty()) {
+                return sanNames.any { matchName(it.trimEnd('.'), lowerHost) }
+            }
+            // Legacy fallback: parse the Common Name from the subject.
+            val cn = Regex("(?:^|,)CN=([^,]+)")
+                .find(cert.subjectX500Principal.name)
+                ?.groupValues?.get(1)
+                ?.trim()
+                ?.lowercase()
+            return cn != null && matchName(cn, lowerHost)
+        }
+
+        private fun matchName(pattern: String, host: String): Boolean {
+            if (!pattern.startsWith("*.")) return pattern == host
+            val suffix = pattern.substring(1) // ".example.com"
+            if (!host.endsWith(suffix)) return false
+            val prefix = host.substring(0, host.length - suffix.length)
+            return prefix.isNotEmpty() && !prefix.contains('.')
         }
     }
 }

@@ -45,7 +45,18 @@ object CfDomainUpdater {
                 setRequestProperty("Accept", "text/plain")
             }
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            // Redirects must never downgrade the list fetch to cleartext.
+            if (!conn.url.protocol.equals("https", ignoreCase = true)) return null
+            val reader = conn.inputStream.bufferedReader(Charsets.UTF_8)
+            val body = StringBuilder()
+            val chunk = CharArray(8192)
+            while (true) {
+                val read = reader.read(chunk)
+                if (read < 0) break
+                body.append(chunk, 0, read)
+                if (body.length > MAX_BODY_CHARS) return null
+            }
+            body.toString()
         } catch (_: Throwable) {
             null
         } finally {
@@ -57,6 +68,7 @@ object CfDomainUpdater {
     }
 
     private const val MIN_DOMAINS = 3
+    private const val MAX_BODY_CHARS = 256 * 1024
 }
 
 /** Kept in core so the updater can send a meaningful User-Agent without Android. */
