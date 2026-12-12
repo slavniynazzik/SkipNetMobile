@@ -115,6 +115,10 @@ keytool -genkeypair -v -keystore release.jks -alias skipnet `
 ./gradlew :core:test
 ```
 
+Правила и конвенции проекта для разработчиков и AI‑агентов собраны в
+[`skills/skipnetmobile-maintainer/SKILL.md`](skills/skipnetmobile-maintainer/SKILL.md)
+(там же `instincts.json` для continuous learning).
+
 ## Установка
 
 ```powershell
@@ -290,6 +294,7 @@ core/   — Kotlin/JVM движок прокси без Android‑зависим
   CfDomainUpdater.kt — загрузка/декодирование списка CF‑доменов
   Upstream.kt       — пул WS / direct / Cloudflare Worker / CF / TCP fallback
   ProxyEngine.kt    — accept loop и bridge
+skills/ — конвенции проекта и инстинкты для AI‑агентов
 ```
 
 ## Лицензия и благодарности

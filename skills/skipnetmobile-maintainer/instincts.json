@@ -1,0 +1,88 @@
+{
+  "instincts": [
+    {
+      "trigger": "Adding or changing a transport or fallback route",
+      "action": "Implement it in core/ without Android APIs and preserve the order direct WS (pool -> normal SNI -> fronting) -> user Cloudflare Worker -> CF domains (wss then ws:80) -> plaintext TCP, honouring existing cooldowns and backoffs.",
+      "confidence": 0.95,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Editing ProxyEngine.start or ProxyEngine.stop",
+      "action": "Never block the caller thread; close listener, sessions and connector, call shutdownNow, and await termination on a daemon thread. Close sockets that race with executor shutdown.",
+      "confidence": 0.95,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Handling a user secret, tg:// link or proxy credentials",
+      "action": "Accept only the current per-install secret, mask it in all logs via telegramLinkMasked, and never add hardcoded or legacy secrets to source.",
+      "confidence": 0.97,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Changing TLS, SNI or WebSocket handshake code",
+      "action": "Keep certificate verification enabled. When SNI differs from Host (domain fronting), verify the peer certificate against Host or SNI. Validate Sec-WebSocket-Accept and cap header and frame sizes.",
+      "confidence": 0.93,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Parsing a length or size field controlled by the client or network",
+      "action": "Enforce a hard cap (16 MiB for MTProto and WebSocket frames, 64 KiB for HTTP headers, 256 KiB for remote lists) and degrade or reject instead of buffering unbounded data.",
+      "confidence": 0.92,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Adding or changing a setting that affects a running proxy",
+      "action": "Save to SharedPreferences in ProxyController, stop then start the engine, refresh the foreground notification even on failure, and surface startup errors in the UI header.",
+      "confidence": 0.9,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Shipping a user-visible change",
+      "action": "Update CHANGELOG.md using Keep a Changelog in Russian, refresh README for behaviour or link changes, and update docs/screenshots when the UI changed.",
+      "confidence": 0.9,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Writing a commit message",
+      "action": "Use Conventional Commits: type(scope): lowercase imperative summary with feat, fix, style, docs, chore, build or ui, and a bullet body for multi-part fixes.",
+      "confidence": 0.88,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Preparing a release",
+      "action": "Run :core:test :app:lintDebug :app:assembleDebug :app:assembleRelease, move the annotated vX.Y.Z tag, push master and force-push the tag, re-upload the signed APK and include its SHA-256 in the release notes.",
+      "confidence": 0.93,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Adding a dependency, GitHub Action or Gradle wrapper configuration",
+      "action": "Avoid new dependencies in core, pin Actions to full commit SHAs, keep distributionSha256Sum pinned, and keep release signing optional via a gitignored keystore.properties.",
+      "confidence": 0.87,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Changing the launcher icon",
+      "action": "Keep the white adaptive background, a glyph around 45 percent of the 432x432 foreground, a monochrome layer pointing at the same foreground, and matching legacy mipmap PNGs.",
+      "confidence": 0.94,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Writing UI copy, Info-tab limitations or app log lines",
+      "action": "Use Russian, match desktop SkipNet wording, and keep claims accurate about the WS pool, Cloudflare Worker, TCP fallback and Fake TLS support.",
+      "confidence": 0.86,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Editing the foreground service or notifications",
+      "action": "Keep the service exported=false with foregroundServiceType special_use, use immutable PendingIntents, check POST_NOTIFICATIONS before refreshing, and provide Restart and Stop actions plus 2-second stats.",
+      "confidence": 0.9,
+      "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Finishing a feature, audit or bug fix",
+      "action": "Run an independent code and security review when available, add a regression test, build core tests plus lint and both APKs, then verify on a connected device with adb before committing.",
+      "confidence": 0.85,
+      "source": "git-history-analysis"
+    }
+  ]
+}
