@@ -22,6 +22,10 @@ release-keystore.txt
 release.jks
 .env
 
+# Local release archive: binaries and bundles stay on this machine
+release/*
+!release/README.md
+
 # OS / editors
 .DS_Store
 Thumbs.db

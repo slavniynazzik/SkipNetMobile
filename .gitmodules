@@ -1,0 +1,7 @@
+[submodule "third_party/hev-socks5-tunnel"]
+	path = third_party/hev-socks5-tunnel
+	url = https://github.com/heiher/hev-socks5-tunnel
+	branch = main
+[submodule "third_party/byedpi"]
+	path = third_party/byedpi
+	url = https://github.com/hufrea/byedpi
