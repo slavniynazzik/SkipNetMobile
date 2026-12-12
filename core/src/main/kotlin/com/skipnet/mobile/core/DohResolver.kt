@@ -52,9 +52,7 @@ internal object DohResolver {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             Regex("\"data\"\\s*:\\s*\"([0-9.]+)\"")
                 .findAll(body)
-                .mapNotNull { match ->
-                    runCatching { InetAddress.getByName(match.groupValues[1]) }.getOrNull()
-                }
+                .mapNotNull { match -> parseIpv4(match.groupValues[1]) }
                 .toList()
                 .distinctBy { it.hostAddress }
         } catch (_: Exception) {
@@ -62,5 +60,18 @@ internal object DohResolver {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /** Accepts only a literal IPv4 address, never a hostname or malformed value. */
+    private fun parseIpv4(text: String): InetAddress? {
+        val parts = text.split('.')
+        if (parts.size != 4) return null
+        val bytes = ByteArray(4)
+        for (i in parts.indices) {
+            val value = parts[i].toIntOrNull() ?: return null
+            if (value !in 0..255) return null
+            bytes[i] = value.toByte()
+        }
+        return InetAddress.getByAddress(bytes)
     }
 }

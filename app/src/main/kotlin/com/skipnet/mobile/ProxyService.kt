@@ -165,6 +165,7 @@ class ProxyService : Service() {
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (running) {
             val statsLine = "Принято ${humanBytes(stats.bytesUp)} · Отдано ${humanBytes(stats.bytesDown)}"
             builder.setSubText(statsLine)

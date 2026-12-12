@@ -202,7 +202,12 @@ fun SkipNetApp() {
         now = System.currentTimeMillis()
     }
     val running = status.state == EngineState.RUNNING
-    val elapsed = if (running && startedAt != null) (now - startedAt!!).coerceAtLeast(0L) else 0L
+    val startedAtValue = startedAt
+    val elapsed = if (running && startedAtValue != null) {
+        (now - startedAtValue).coerceAtLeast(0L)
+    } else {
+        0L
+    }
     val timerText = formatDuration(elapsed)
 
     val startProxy: () -> Unit = {
