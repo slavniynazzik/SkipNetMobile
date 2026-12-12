@@ -1,11 +1,13 @@
 package com.skipnet.mobile
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -13,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.skipnet.mobile.core.StatsSnapshot
 import java.util.Locale
 
@@ -111,7 +114,19 @@ class ProxyService : Service() {
             }
             foregroundStarted = true
         } else {
-            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+            // Updating an existing notification needs POST_NOTIFICATIONS on 33+.
+            // If the user denied it, the foreground-service notification stays
+            // in the system task manager but cannot be refreshed in the shade.
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            try {
+                NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {
+            }
         }
     }
 

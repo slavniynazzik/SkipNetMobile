@@ -1,5 +1,9 @@
 # SkipNetMobile
 
+[![Android CI](https://github.com/slavniynazzik/SkipNetMobile/actions/workflows/android.yml/badge.svg)](https://github.com/slavniynazzik/SkipNetMobile/actions/workflows/android.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/slavniynazzik/SkipNetMobile)](https://github.com/slavniynazzik/SkipNetMobile/releases)
+
 Локальный MTProto‑прокси для Android, который помогает Telegram работать в
 сетях с throttling и блокировками. Приложение принимает MTProto‑подключение от
 Telegram на `127.0.0.1` и уводит трафик в дата‑центры Telegram через WebSocket,
@@ -18,6 +22,8 @@ VPN** и не расшифровывает переписку: MTProto оста�
 | Логи | Информация |
 | --- | --- |
 | ![Логи](docs/screenshots/logs.png) | ![Информация](docs/screenshots/info.png) |
+
+Готовые APK — в разделе [Releases](https://github.com/slavniynazzik/SkipNetMobile/releases).
 
 ## Возможности
 
@@ -146,6 +152,20 @@ tg://proxy?server=127.0.0.1&port=1443&secret=dd<32 hex>
 ```javascript
 import { connect } from "cloudflare:sockets";
 
+// Только официальные IP дата-центров Telegram: Worker не должен работать
+// как открытый прокси для посторонних адресов.
+const TELEGRAM_IPS = new Set([
+	"149.154.175.50",  // DC1
+	"149.154.167.51",  // DC2
+	"149.154.175.100", // DC3
+	"149.154.167.91",  // DC4
+	"149.154.171.5",   // DC5
+	"91.105.192.100",  // DC203
+	"149.154.175.10",  // test DC1
+	"149.154.167.40",  // test DC2
+	"149.154.175.117", // test DC3
+]);
+
 function toBytes(data) {
 	if (data instanceof ArrayBuffer) return new Uint8Array(data);
 	if (typeof data === "string") return new TextEncoder().encode(data);
@@ -164,7 +184,10 @@ export default {
 		if (url.pathname !== "/apiws") {
 			return new Response("Not found", { status: 404 });
 		}
-		const dst = url.searchParams.get("dst");
+		const dst = url.searchParams.get("dst") || "";
+		if (!TELEGRAM_IPS.has(dst)) {
+			return new Response("Forbidden", { status: 403 });
+		}
 		const pair = new WebSocketPair();
 		const client = pair[0];
 		const server = pair[1];

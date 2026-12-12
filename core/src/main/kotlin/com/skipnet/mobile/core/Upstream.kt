@@ -276,12 +276,16 @@ internal class UpstreamConnector(
                     break
                 }
                 val accepted = synchronized(poolLock) {
-                    val queue = poolSlots.getOrPut(key) { ArrayDeque() }
-                    if (queue.size < POOL_MAX_SLOT) {
-                        queue.addLast(PoolEntry(ws, System.currentTimeMillis()))
-                        true
-                    } else {
+                    if (poolClosed) {
                         false
+                    } else {
+                        val queue = poolSlots.getOrPut(key) { ArrayDeque() }
+                        if (queue.size < POOL_MAX_SLOT) {
+                            queue.addLast(PoolEntry(ws, System.currentTimeMillis()))
+                            true
+                        } else {
+                            false
+                        }
                     }
                 }
                 if (accepted) {
@@ -522,7 +526,9 @@ internal class UpstreamConnector(
         for (base in bases) {
             if (attempted >= MAX_CF_ATTEMPTS || System.currentTimeMillis() >= deadline) break
             attempted++
-            val host = "kws$dc.$base"
+            // DC203 is served by the DC2 fronting host (same as wsDomains()).
+            val hostDc = if (dc == 203) 2 else dc
+            val host = "kws$hostDc.$base"
             // Escalating timeout mirroring upstream (3s, 3s, 5s, 5s, 10s…)
             val attemptTimeout = minOf(edgeTimeout, CF_CONNECT_TIMEOUTS[minOf(timeouts, CF_CONNECT_TIMEOUTS.size - 1)])
 

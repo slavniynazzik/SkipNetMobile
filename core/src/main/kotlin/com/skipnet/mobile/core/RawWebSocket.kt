@@ -8,6 +8,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
@@ -170,6 +171,8 @@ internal class RawWebSocket private constructor(
         const val OP_PING = 0x9
         const val OP_PONG = 0xA
         private const val MAX_MESSAGE_LEN = 16 * 1024 * 1024
+        private const val MAX_HEADER_BYTES = 64 * 1024
+        private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val DOH_TIMEOUT_MS = 2_500
 
         private val tlsContext: SSLContext by lazy {
@@ -231,12 +234,29 @@ internal class RawWebSocket private constructor(
                     ?: throw WsHandshakeException(0, "empty HTTP response")
                 val parts = statusLine.split(' ', limit = 3)
                 val status = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val headers = HashMap<String, String>()
+                var headerBytes = 0
                 while (true) {
                     val line = readLine(input) ?: break
                     if (line.isEmpty()) break
+                    headerBytes += line.length
+                    if (headerBytes > MAX_HEADER_BYTES) {
+                        throw WsHandshakeException(status, "HTTP headers too large")
+                    }
+                    val colon = line.indexOf(':')
+                    if (colon > 0) {
+                        headers[line.substring(0, colon).trim().lowercase()] =
+                            line.substring(colon + 1).trim()
+                    }
                 }
                 if (status != 101) {
                     throw WsHandshakeException(status, statusLine)
+                }
+                val expectedAccept = java.util.Base64.getEncoder()
+                    .encodeToString(sha1((wsKey + WS_GUID).toByteArray(Charsets.US_ASCII)))
+                val actualAccept = headers["sec-websocket-accept"]
+                if (actualAccept == null || actualAccept != expectedAccept) {
+                    throw WsHandshakeException(status, "invalid Sec-WebSocket-Accept")
                 }
                 socket.soTimeout = 0
                 return RawWebSocket(socket, input, out)
@@ -287,8 +307,10 @@ internal class RawWebSocket private constructor(
             throw (lastError ?: IOException("no address for $host"))
         }
 
-        private fun readLine(input: BufferedInputStream): String? {
-            val buf = ByteArrayOutputStream()
+        private fun sha1(data: ByteArray): ByteArray =
+            MessageDigest.getInstance("SHA-1").digest(data)
+
+        private fun readLine(input: BufferedInputStream): String? {            val buf = ByteArrayOutputStream()
             while (true) {
                 val b = input.read()
                 if (b < 0) return if (buf.size() == 0) null else buf.toString("UTF-8")

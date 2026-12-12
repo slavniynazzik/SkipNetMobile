@@ -63,7 +63,7 @@ class ProxyEngine(
             }
             listener.onState(EngineStatus(EngineState.RUNNING, "Прокси работает на ${config.endpoint()}"))
             log.info("SkipNetMobile запущен: ${config.endpoint()}")
-            log.info("Ссылка: ${config.telegramLink()}")
+            log.info("Ссылка: ${config.telegramLinkMasked()}")
             log.info("DC: ${config.dcRedirects.entries.joinToString { "DC${it.key}=${it.value}" }}")
             log.info("CF fallback: ${if (config.fallbackCf) "вкл (${config.cfDomains.size} доменов)" else "выкл"}, " +
                 "CF worker: ${if (config.cfWorkerDomains.isEmpty()) "выкл" else "вкл (${config.cfWorkerDomains.size})"}, " +

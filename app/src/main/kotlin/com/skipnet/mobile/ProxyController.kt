@@ -148,11 +148,12 @@ object ProxyController {
             domainRefreshRunning = true
         }
         Thread({
+            var result: Result<Int>? = null
             try {
                 val fetched = CfDomainUpdater.fetch(DOMAIN_FETCH_TIMEOUT_MS)
                 if (fetched == null) {
                     addLog(LogLevel.WARN, "CF-домены: GitHub недоступен, используется кэш")
-                    onDone?.invoke(Result.failure(IOException("Не удалось получить список доменов")))
+                    result = Result.failure(IOException("Не удалось получить список доменов"))
                 } else {
                     prefs.edit()
                         .putString(KEY_CF_AUTO, fetched.joinToString(","))
@@ -165,13 +166,14 @@ object ProxyController {
                     } else {
                         addLog(LogLevel.INFO, "CF-домены обновлены: ${merged.size} шт. (применятся при запуске)")
                     }
-                    onDone?.invoke(Result.success(fetched.size))
+                    result = Result.success(fetched.size)
                 }
             } catch (t: Throwable) {
                 addLog(LogLevel.WARN, "CF-домены: ${t.message ?: t.javaClass.simpleName}")
-                onDone?.invoke(Result.failure(t))
+                result = Result.failure(t)
             } finally {
                 synchronized(domainRefreshLock) { domainRefreshRunning = false }
+                onDone?.invoke(result ?: Result.failure(IOException("Не удалось получить список доменов")))
             }
         }, "skipnet-cf-domains").apply { isDaemon = true }.start()
     }
@@ -250,8 +252,9 @@ object ProxyController {
         addLog(LogLevel.INFO, "Настройки сохранены")
         if (!isRunning()) return Result.success(Unit)
         stopProxy()
-        return if (startProxy()) {
-            refreshServiceNotification()
+        val started = startProxy()
+        refreshServiceNotification()
+        return if (started) {
             Result.success(Unit)
         } else {
             Result.failure(IllegalStateException("Настройки сохранены, но прокси не запустился"))
@@ -264,9 +267,11 @@ object ProxyController {
         val secret = randomSecret()
         prefs.edit().putString(KEY_SECRET, secret).apply()
         addLog(LogLevel.INFO, "Секрет обновлён. Переподключите Telegram.")
-        if (isRunning()) {
+        val wasRunning = isRunning()
+        if (wasRunning) {
             stopProxy()
             startProxy()
+            refreshServiceNotification()
         }
         return secret
     }

@@ -1107,7 +1107,7 @@ private fun InfoTab(modifier: Modifier) {
             )
             Spacer(Modifier.height(12.dp))
             Bullet("Telegram — встроенный прокси для сообщений, звонков, видео и файлов.")
-            Bullet("Cloudflare и TCP — резервные маршруты, когда прямое подключение недоступно.")
+            Bullet("Cloudflare, Worker и TCP — резервные маршруты, когда прямое подключение недоступно.")
             Spacer(Modifier.height(12.dp))
             Text(
                 "Включить или выключить прокси можно одной кнопкой на главной. " +
@@ -1135,7 +1135,7 @@ private fun InfoTab(modifier: Modifier) {
             CardTitle("Ограничения")
             Spacer(Modifier.height(12.dp))
             Bullet("Fake TLS (ee‑секрет) не используется: он нужен для внешних прокси, а локальный listener доступен только с этого телефона.")
-            Bullet("Нет пула WebSocket‑соединений и HTTP/2 media‑транспорта.")
+            Bullet("Пул прямых WebSocket‑соединений прогрет заранее; медиа и обычный трафик идут отдельными слотами.")
             Bullet("CF‑домены обновляются из GitHub раз в сутки; без сети используется встроенный список.")
         }
 
@@ -1162,7 +1162,7 @@ private fun InfoTab(modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(4.dp))
-            Text("github.com/slavniynazzik/SkipNet", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Text("github.com/slavniynazzik/SkipNetMobile", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
 
         Text(

@@ -35,6 +35,10 @@ data class ProxyConfig(
 
     fun telegramLink(): String = "tg://proxy?server=$host&port=$port&secret=dd${secretHex.lowercase()}"
 
+    /** Same link with the secret redacted, safe for logs and screenshots. */
+    fun telegramLinkMasked(): String =
+        "tg://proxy?server=$host&port=$port&secret=dd${secretHex.take(4).lowercase()}…"
+
     companion object {
         val DEFAULT_DC_REDIRECTS: Map<Int, String> = mapOf(
             2 to "149.154.167.220",

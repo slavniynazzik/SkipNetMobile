@@ -18,6 +18,8 @@ captures/
 *.keystore
 keystore.properties
 signing.properties
+release-keystore.txt
+release.jks
 .env
 
 # OS / editors
