@@ -50,8 +50,8 @@
     },
     {
       "trigger": "Preparing a release",
-      "action": "Run :core:test :app:lintDebug :app:assembleDebug :app:assembleRelease, move the annotated vX.Y.Z tag, push master and force-push the tag, re-upload the signed APK and include its SHA-256 in the release notes.",
-      "confidence": 0.93,
+      "action": "Run :core:test :app:lintDebug :app:assembleDebug :app:assembleRelease, create a new annotated vX.Y.Z tag (never move a published tag), push master and the tag, publish the signed APK with its SHA-256, then archive the release locally and run verify-release-archive.ps1.",
+      "confidence": 0.95,
       "source": "git-history-analysis"
     },
     {
@@ -83,6 +83,30 @@
       "action": "Run an independent code and security review when available, add a regression test, build core tests plus lint and both APKs, then verify on a connected device with adb before committing.",
       "confidence": 0.85,
       "source": "git-history-analysis"
+    },
+    {
+      "trigger": "Touching DPI-VPN state, services or dashboard cards",
+      "action": "Keep Telegram and DPI-VPN fully independent: separate StateFlows, services, notifications, buttons and timers. The Telegram/DPI-VPN detail tabs only switch displayed information and must never toggle a mode.",
+      "confidence": 0.96,
+      "source": "v1.1.0-design"
+    },
+    {
+      "trigger": "Building or invoking ciadpi, or accepting custom desync arguments",
+      "action": "Use an argv list without a shell, force the listener to 127.0.0.1 and an app-chosen port, reject -i/-p/-I/-D/-E/-P/-C/-y/-w/-B/-S/-n/-h/-v, reject '=' in short options and file paths, retry the ciadpi port bind, and keep ciadpi packaged as the executable libciadpi.so with useLegacyPackaging.",
+      "confidence": 0.96,
+      "source": "v1.1.0-design"
+    },
+    {
+      "trigger": "Setting up VpnService or the DPI tunnel",
+      "action": "Exclude the app with addDisallowedApplication(packageName) to prevent a routing loop (fail the service if it throws), run ciadpi port waits and tunnel startup on a worker thread, and fail the service if hev-socks5-tunnel exits right after start.",
+      "confidence": 0.95,
+      "source": "v1.1.0-design"
+    },
+    {
+      "trigger": "Publishing any GitHub release",
+      "action": "Archive it under release/vX.Y.Z with APK, SHA256SUMS.txt, manifest.json, release notes, changelog, LICENSE, NOTICE, source zip (including pinned submodule trees) and git bundle; run the verification script; keep binaries gitignored and never include keystores or keystore.properties.",
+      "confidence": 0.97,
+      "source": "v1.1.0-design"
     }
   ]
 }

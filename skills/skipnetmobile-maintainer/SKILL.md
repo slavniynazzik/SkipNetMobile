@@ -1,23 +1,34 @@
 ---
 name: skipnetmobile-maintainer
-description: Maintain and extend SkipNetMobile, the Android MTProto→WebSocket proxy. Use when editing app/core code, transports/fallback, foreground service or Compose UI, changelog/release, launcher icon, tests, signing or CI in this repository.
+description: Maintain and extend SkipNetMobile, the Android Telegram MTProto proxy and system-wide DPI-VPN bypass. Use when editing app/core code, DPI profiles and ciadpi args, native NDK builds, transports/fallback, foreground services or Compose UI, changelog/release, launcher icon, tests, signing, CI, or the local release archive in this repository.
 ---
 
 # SkipNetMobile Maintainer
 
 ## Overview
 
-SkipNetMobile is an Android-first local MTProto proxy (`com.skipnet.mobile`) that
-accepts Telegram's obfuscated MTProto handshake on `127.0.0.1` and bridges it to
-Telegram DCs over WebSocket, with Cloudflare Worker/CF/TCP fallbacks. It mirrors
-the protocol behaviour of [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy)
-v1.12.0 (no GPL code copied) and is written in Kotlin + Jetpack Compose.
+SkipNetMobile is an Android-first app with two independent bypass modes:
 
-Two invariants drive almost every convention in the history:
+- **Telegram** — local MTProto proxy (`com.skipnet.mobile`) that accepts
+  Telegram's obfuscated MTProto handshake on `127.0.0.1` and bridges it to
+  Telegram DCs over WebSocket, with Cloudflare Worker/CF/TCP fallbacks. It
+  mirrors the protocol behaviour of
+  [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy) v1.12.0
+  (no GPL code copied) and is written in Kotlin + Jetpack Compose.
+- **DPI-VPN** — system-wide DPI bypass for every app: `VpnService` TUN →
+  `hev-socks5-tunnel` (JNI) → `127.0.0.1:<port>` → `ciadpi` (byedpi) → Internet.
+  The engine is built from the MIT-licensed `byedpi` and `hev-socks5-tunnel`
+  submodules; no GPLv3 ByeByeDPI code or UI is used.
+
+Three invariants drive almost every convention in the history:
 
 1. **`core/` is pure JVM and testable** — no Android imports, no framework types.
 2. **A local proxy must be safe by default** — loopback only, secrets masked,
    TLS verified, buffers bounded, no hardcoded credentials.
+3. **The two modes are independent** — DPI-VPN must never stop or alter the
+   Telegram proxy, and vice versa. Each has its own foreground service,
+   notification, button and state flow. Switching detail tabs only changes what
+   is displayed.
 
 UI copy, README and CHANGELOG are Russian; code identifiers and most comments
 are English. Log messages shown in the app are Russian.
@@ -32,11 +43,22 @@ core/src/main/kotlin/com/skipnet/mobile/core/   pure protocol/transport engine
   MtProtoCrypto.kt    obfuscated handshake parsing
   MsgSplitter.kt      abridged / intermediate packet framing
   ProxyConfig.kt      immutable config + validation + tg:// link
+  dpi/DpiPreset.kt    built-in bypass profiles
+  dpi/DpiArgsBuilder.kt  safe ciadpi argv + forbidden-flag validation
 app/src/main/kotlin/com/skipnet/mobile/
   ProxyController.kt  SharedPreferences, engine lifecycle, CF domain refresh
-  ProxyService.kt     foreground service, notification, 2 s stats ticker
-  ui/SkipNetApp.kt    all Compose UI (Главная / Настройки / Логи / Информация)
+  ProxyService.kt     Telegram foreground service, notification, 2 s stats
+  dpi/DpiVpnService.kt  VpnService, TUN, worker thread, DPI notification
+  dpi/DpiController.kt  independent DPI state flow, preferences, logs
+  dpi/CiadpiProcess.kt  ciadpi child process without a shell
+  dpi/HevTunnel.kt      Kotlin wrapper for the JNI bridge
+  ui/SkipNetApp.kt    dashboard, mode cards, Telegram details, chrome
+  ui/DpiDetails.kt    DPI-VPN profile, stats and event cards
   MainActivity.kt, SkipNetApplication.kt
+app/src/main/cpp/     Android.mk, Application.mk, skipnet_hev_jni.c
+third_party/          pinned MIT submodules: byedpi, hev-socks5-tunnel
+scripts/              archive-release.ps1, verify-release-archive.ps1
+release/              local-only release archive (binaries gitignored)
 core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 ```
 
@@ -121,10 +143,11 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
   1. Run independent `code-reviewer` / `security-reviewer` passes if available.
   2. Fix only concrete findings with minimal diffs; keep style of neighbours.
   3. Build: `:core:test :app:lintDebug :app:assembleDebug :app:assembleRelease`.
-  4. Commit, move the annotated tag (`git tag -f -a v1.0.0`), push `master` and
-     force-push the tag.
-  5. Re-upload the signed APK to the GitHub release and put its SHA-256 in the
-     release notes.
+  4. Commit, create a **new** annotated tag `vX.Y.Z` (`git tag -a`), push
+     `master` and the tag. Never move a tag that was already published.
+  5. Publish the signed APK, put its SHA-256 in the release notes, then archive
+     the release locally with `scripts/archive-release.ps1` and verify it with
+     `scripts/verify-release-archive.ps1` (see Pattern 13).
 - **Example:** release body lists features, install steps (“Android 8.0+”),
   signing note and `SHA-256: <hash>`.
 
@@ -158,6 +181,54 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 - **Example:** `ProxyConfigTest` pins the `tg://` link shape and asserts the
   masked link never contains the full secret.
 
+### Pattern 11: Two independent engines, two foreground services
+
+- **When to use:** touching `DpiController`, `DpiVpnService`, mode cards or the
+  details tabs.
+- **Implementation:** keep separate `StateFlow`s and separate services. Never
+  call `ProxyController` from DPI code (except read-only) and never call
+  `DpiController.stop` from Telegram code. The dashboard shows two equal-weight
+  cards (`Modifier.weight(1f)`, `height(IntrinsicSize.Min)`, `fillMaxHeight()`)
+  with single-line title/subtitle/status. The `[ Telegram ] [ DPI-VPN ]`
+  segmented control only selects details; it must not call `toggle`.
+- **Example:** `DpiVpnService.ACTION_STOP` stops only the TUN, `ciadpi` and its
+  notification; `ProxyService` is untouched.
+
+### Pattern 12: DPI argv and VpnService safety
+
+- **When to use:** editing profiles, custom arguments, native build or VPN setup.
+- **Implementation:** `DpiArgsBuilder` always prepends `-i 127.0.0.1 -p <app
+  port>`, rejects `-i`, `-p`, `-I`, `-D`, `-E`, `-P`, `-C`, `-y`, `-w`, `-B`,
+  `-S`, `-n`, `-h`, `-v` and file-based values, and returns a list for
+  `ProcessBuilder` (never a shell). Short options must not contain `=` (getopt
+  only splits long options there), and file-value flags accept inline `:data`
+  only. `findFreePort` + ciadpi start is retried three times because the port is
+  released before ciadpi binds it.
+  `VpnService.Builder.addDisallowedApplication(packageName)` prevents the
+  ciadpi/hev loop. Run `waitForPort` and tunnel startup on a worker thread.
+  `ciadpi` ships as `libciadpi.so` with `useLegacyPackaging = true`, so the
+  extracted binary is executable from `applicationInfo.nativeLibraryDir`.
+- **Example:** `HevTunnel.start(configPath, fd)` + a 250 ms
+  `nativeIsRunning()` check, otherwise fail the service loudly.
+
+### Pattern 13: Local release archive for every published version
+
+- **When to use:** every release.
+- **Implementation:** after pushing the tag and publishing GitHub release, run
+  `scripts/archive-release.ps1 -Version X.Y.Z -ExpectedApkSha256 <hash>` then
+  `scripts/verify-release-archive.ps1 -Version X.Y.Z`. The archive lives in
+  `release/vX.Y.Z/` with APK, `SHA256SUMS.txt`, `manifest.json`,
+  `RELEASE_NOTES.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE`, `source-vX.Y.Z.zip`
+  and `SkipNetMobile-vX.Y.Z.bundle`. `git archive` omits submodule trees, so the
+  archiver embeds `third_party/byedpi` and `third_party/hev-socks5-tunnel` at
+  the commits pinned by the tag and records them in `manifest.json.submodules`;
+  the verifier fails when those pins or the expected source entries are missing.
+  Only `release/README.md` is tracked; `release/*` is gitignored. Never move an
+  already published tag, and never archive `*.jks`, `keystore.properties` or
+  other secrets.
+- **Example:** `release/v1.0.0` was backfilled and verified byte-for-byte against
+  the GitHub APK SHA-256.
+
 ## Best Practices
 
 1. **Mirror upstream semantics, not upstream code.** Port behaviour from
@@ -171,8 +242,9 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 4. **Cap every client-controlled length** before allocating.
 5. **Use Russian for user-facing text and log lines**, English for identifiers.
 6. **Verify on a real device when attached:** install the signed release with
-   `adb install -r`, start/stop, check logs for the chosen route (direct,
-   Worker, CF, TCP) and confirm Telegram traffic and notification actions.
+   `adb install -r`, start/stop each mode independently, check Telegram traffic
+   and DPI-VPN connectivity, confirm both notifications and that one mode does
+   not stop the other.
 7. **Update screenshots after UI changes** (`docs/screenshots/*.png`) because
    the README embeds them.
 8. **Do not regress the white icon or the 45 % glyph** — it was an explicit
@@ -206,6 +278,16 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
     downgrade the fetch. Parse, dedupe, require HTTPS.
 12. **Assuming the direct-pool works on every carrier.** On Yota direct WS and
     Telegram IPs are blocked; pool hits stay 0 and CF/Worker must carry traffic.
+13. **Copying ByeByeDPI GPLv3 code or its strategy list.** Use only the MIT
+    `byedpi` engine and `hev-socks5-tunnel`; document provenance in `NOTICE`.
+14. **Passing user args through a shell or allowing `-i/-p/-D/-E/-P/-C`.**
+    Build an argv list and keep the listener on loopback with an app-chosen port.
+15. **Forgetting `addDisallowedApplication(packageName)`.** ciadpi/hev sockets
+    re-enter the TUN and the device loses connectivity.
+16. **Blocking the main thread in `DpiVpnService.onStartCommand`.** Wait for the
+    ciadpi port and tunnel health on a worker thread.
+17. **Moving a published tag or committing release binaries.** Create a new tag
+    per version; keep `release/v*/` archives local and gitignored.
 
 ## Examples
 

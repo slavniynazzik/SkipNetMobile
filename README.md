@@ -4,14 +4,24 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/slavniynazzik/SkipNetMobile)](https://github.com/slavniynazzik/SkipNetMobile/releases)
 
-Локальный MTProto‑прокси для Android, который помогает Telegram работать в
-сетях с throttling и блокировками. Приложение принимает MTProto‑подключение от
-Telegram на `127.0.0.1` и уводит трафик в дата‑центры Telegram через WebSocket,
-используя Cloudflare как резервный транспорт.
+SkipNetMobile — Android-приложение с двумя независимыми режимами обхода
+блокировок:
+
+- **Telegram** — локальный MTProto-прокси: принимает подключение от Telegram на
+  `127.0.0.1` и уводит трафик в дата-центры через WebSocket, используя
+  Cloudflare как резервный транспорт;
+- **DPI-VPN** — системный обход DPI для всех приложений: `VpnService` TUN →
+  `hev-socks5-tunnel` → локальный `ciadpi` (byedpi) → Интернет.
+
+Режимы работают одновременно и управляются отдельными кнопками. Telegram-логика
+не меняется при включении DPI-VPN, а DPI-VPN не останавливается при выключении
+Telegram.
 
 Проект повторяет протокольное поведение [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy)
-v1.12.0, но написан заново на Kotlin + Jetpack Compose. Приложение **не является
-VPN** и не расшифровывает переписку: MTProto остаётся зашифрованным end‑to‑end.
+v1.12.0, но написан заново на Kotlin + Jetpack Compose. DPI-движок собран из
+MIT-библиотек [`byedpi`](https://github.com/hufrea/byedpi) и
+[`hev-socks5-tunnel`](https://github.com/heiher/hev-socks5-tunnel). Приложение
+не расшифровывает переписку: MTProto и TLS остаются зашифрованными.
 
 ## Скриншоты
 
@@ -46,6 +56,14 @@ VPN** и не расшифровывает переписку: MTProto оста�
   вручную из «Настроек») с кэшем и несколькими зеркалами; обновление
   применяется к новым соединениям без перезапуска прокси;
 - TCP fallback на IP дата‑центров;
+- **DPI-VPN для всех приложений**: системный TUN, локальный `ciadpi` (byedpi) и
+  `hev-socks5-tunnel`; UDP и DNS идут через SOCKS5 UDP ASSOCIATE;
+- три профиля обхода («Мягкий», «Сбалансированный», «Агрессивный») и собственные
+  аргументы `ciadpi` с валидацией; опасные флаги и файловые пути запрещены;
+- независимые карточки **Telegram** и **DPI-VPN** с отдельными кнопками,
+  статусом, таймером и foreground-уведомлениями;
+- таб сведений **[ Telegram ] [ DPI-VPN ]** только переключает отображаемую
+  информацию и никогда не включает/выключает режимы;
 - приём нескольких секретов: старая `tg://proxy`‑ссылка не вызывает вечный
   цикл ошибок handshake;
 - foreground‑сервис с кнопками «Остановить» и «Перезапустить» и живой
@@ -68,17 +86,42 @@ CF‑домены upstream — это A‑записи, указывающие �
 SSL‑режим Cloudflare — «Flexible». Поэтому Cloudflare принимает запрос и идёт к
 Telegram по HTTP; `ws://` на порту 80 — штатный транспорт, а не аварийный режим.
 
+DPI-VPN работает параллельно:
+
+```
+Приложения ──▶ VpnService TUN 198.18.0.1/15
+                     │
+                     ▼
+          hev-socks5-tunnel (JNI)
+                     │  SOCKS5
+                     ▼
+          127.0.0.1:<port> · ciadpi (byedpi)
+                     │
+                     ▼
+                 Интернет
+```
+
+Само приложение исключено из VPN (`addDisallowedApplication`), поэтому
+исходящие сокеты `ciadpi` и Telegram-прокси не заворачиваются обратно в туннель.
+
 ## Требования
 
 - Android 8.0+ (minSdk 26);
-- JDK 17 и Android SDK (platform 35, build‑tools 35.0.0) для сборки.
+- JDK 17 и Android SDK (platform 35, build‑tools 35.0.0) для сборки;
+- Android NDK `27.2.12479018` и CMake `3.22.1` (для native-части DPI-VPN).
 
 ## Сборка
 
 ```powershell
-git clone <repo-url>
+git clone --recursive <repo-url>
 cd SkipNetMobile
 ./gradlew :app:assembleDebug
+```
+
+Если репозиторий уже склонирован без сабмодулей:
+
+```powershell
+git submodule update --init --recursive
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`, релизный —
@@ -127,13 +170,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Использование
 
-1. Откройте приложение и нажмите круглую кнопку запуска, разрешите уведомления.
-2. Нажмите иконку «открыть» у ссылки (или «В Telegram») и подтвердите добавление
-   прокси.
-3. Оставьте приложение в фоне — прокси работает в foreground‑сервисе.
+На главной две независимые карточки:
 
-Порт по умолчанию — `1443`, секрет генерируется на устройстве. Ссылка выглядит
-так:
+1. **Telegram** — нажмите кнопку питания, разрешите уведомления, затем откройте
+   ссылку в Telegram и подтвердите прокси.
+2. **DPI-VPN** — нажмите кнопку питания и разрешите системный VPN. Режим
+   действует на все приложения. При первом запуске Android покажет системный
+   запрос согласия.
+3. Таб под карточками **[ Telegram ] [ DPI-VPN ]** переключает только сведения:
+   ссылки, профили, статистику и журнал. Он не включает и не выключает режимы.
+
+Оба режима можно держать включёнными одновременно — каждый работает в своём
+foreground-сервисе и показывает отдельное уведомление.
+
+Порт Telegram по умолчанию — `1443`, секрет генерируется на устройстве. Ссылка
+выглядит так:
 
 ```
 tg://proxy?server=127.0.0.1&port=1443&secret=dd<32 hex>
@@ -239,10 +290,16 @@ export default {
 
 ## Безопасность и приватность
 
-- приложение не является VPN и не перехватывает системный трафик;
+- Telegram-режим не перехватывает системный трафик; DPI-VPN использует
+  `VpnService` и обрабатывает трафик только на устройстве;
+- это **не VPN для анонимности**: приложение не меняет ваш IP для сайтов и не
+  скрывает факт подключения от оператора;
 - MTProto остаётся зашифрованным end‑to‑end; прокси только меняет транспорт;
+- TLS-трафик в DPI-режиме не расшифровывается: `ciadpi` меняет сегментацию
+  пакетов, а не содержимое;
 - секрет и настройки хранятся локально в `SharedPreferences`;
-- наружу уходят только соединения к Telegram DC и Cloudflare;
+- наружу уходят только соединения к Telegram DC, Cloudflare и адресам,
+  запрошенным приложениями;
 - при использовании `ws://` (порт 80) внешний WebSocket‑фрейминг не шифруется,
   но содержимое — по‑прежнему зашифрованный MTProto. TLS используется всегда,
   когда он доступен.
@@ -257,6 +314,13 @@ export default {
 - Список CF‑доменов обновляется из GitHub раз в сутки при запуске; если GitHub
   недоступен, остаётся кэш и встроенный список (домены со временем умирают).
 - IPv6 listener не используется.
+- Android разрешает только один активный `VpnService`: DPI-VPN не запустится,
+  если уже включён другой VPN. Telegram-режим от этого не зависит.
+- DPI-VPN не является средством анонимности и не скрывает IP от сайтов.
+- DNS и UDP в DPI-режиме идут через SOCKS5 UDP ASSOCIATE; отдельный DoH-релей
+  пока не используется.
+- Эффективность профилей зависит от оператора: если сайты не открываются,
+  переключите профиль на «Мягкий»/«Агрессивный» или задайте свои аргументы.
 - Если оператор блокирует DNS, Cloudflare и прямой TCP одновременно, помогает
   собственный Cloudflare Worker (см. выше) или внешний VPN.
 
@@ -286,16 +350,31 @@ export default {
 ## Структура проекта
 
 ```
-app/    — Compose UI, foreground‑сервис, настройки
-core/   — Kotlin/JVM движок прокси без Android‑зависимостей
+app/    — Compose UI, foreground-сервисы, настройки
+  src/main/kotlin/com/skipnet/mobile/
+    dpi/            — DpiVpnService, DpiController, CiadpiProcess, HevTunnel
+    ui/             — экран, карточки режимов, детали DPI-VPN
+  src/main/cpp/     — JNI-мост hev-socks5-tunnel и ndk-build для ciadpi
+core/   — Kotlin/JVM движок прокси без Android-зависимостей
   MtProtoCrypto.kt  — handshake, relay re‑encryption
   MsgSplitter.kt    — нарезка transport‑пакетов
   RawWebSocket.kt   — минимальный RFC 6455 клиент
   CfDomainUpdater.kt — загрузка/декодирование списка CF‑доменов
   Upstream.kt       — пул WS / direct / Cloudflare Worker / CF / TCP fallback
   ProxyEngine.kt    — accept loop и bridge
-skills/ — конвенции проекта и инстинкты для AI‑агентов
+  dpi/              — профили, сборка и валидация аргументов ciadpi
+third_party/        — сабмодули byedpi и hev-socks5-tunnel (MIT)
+scripts/            — архивация и проверка локальных релизов
+release/            — локальный архив версий (бинарники в git не попадают)
+skills/             — конвенции проекта и инстинкты для AI‑агентов
 ```
+
+## Локальный архив релизов
+
+Каждый опубликованный релиз сохраняется на машине релиз-инженера в
+`release/v<version>/`: подписанный APK, `SHA256SUMS.txt`, `manifest.json`,
+`RELEASE_NOTES.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE`, исходники и git bundle.
+Подробности и команды — в [`release/README.md`](release/README.md).
 
 ## Лицензия и благодарности
 
@@ -304,10 +383,17 @@ skills/ — конвенции проекта и инстинкты для AI‑
 
 Протокольное поведение повторяет [`Flowseal/tg-ws-proxy`](https://github.com/Flowseal/tg-ws-proxy)
 (MIT); исходный код написан заново. Идея Cloudflare‑фронтинга — из
-[`Nekogram/WSProxy`](https://github.com/Nekogram/WSProxy). GPL‑код архивного
-Android‑форка не использовался. Подробные атрибуции — в [NOTICE](NOTICE).
+[`Nekogram/WSProxy`](https://github.com/Nekogram/WSProxy). DPI-движок использует
+MIT-библиотеки [`byedpi`](https://github.com/hufrea/byedpi) и
+[`hev-socks5-tunnel`](https://github.com/heiher/hev-socks5-tunnel). GPL‑код
+ByeByeDPI и архивного Android‑форка не использовался. Подробные атрибуции — в
+[NOTICE](NOTICE).
 
 ## Дисклеймер
 
-Проект неофициальный и не связан с Telegram или Cloudflare. Используйте его в
-соответствии с законодательством вашей страны и условиями вашего оператора.
+Проект неофициальный и не связан с Telegram или Cloudflare.
+
+Это **не VPN для анонимности** и не инструмент обхода законных ограничений.
+Обход DPI может нарушать условия тарифного плана оператора. Используйте
+приложение только там, где это разрешено законом, и на свой риск. Автор не
+несёт ответственности за последствия использования.

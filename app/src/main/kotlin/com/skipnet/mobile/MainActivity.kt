@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.skipnet.mobile.dpi.DpiController
 import com.skipnet.mobile.ui.SkipNetApp
 import com.skipnet.mobile.ui.SkipNetTheme
 
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         requestNotificationPermission()
+        DpiController.init(this)
         setContent {
             SkipNetTheme {
                 SkipNetApp()

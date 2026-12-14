@@ -16,19 +16,26 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+val ndkVersionName = "27.2.12479018"
+
 android {
     namespace = "com.skipnet.mobile"
     compileSdk = 35
+    ndkVersion = ndkVersionName
 
     defaultConfig {
         applicationId = "com.skipnet.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -74,7 +81,67 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // Extract native artifacts (including the ciadpi executable shipped as
+        // libciadpi.so) so the binary lives on an executable filesystem path.
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
+
+    sourceSets.getByName("main") {
+        jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
+    }
+}
+
+// --- Native build (hev-socks5-tunnel JNI + ciadpi) -------------------------
+val nativeOutDir = layout.buildDirectory.dir("native")
+val generatedJniLibsDir = layout.buildDirectory.dir("generated/jniLibs")
+val sdkComponents = androidComponents.sdkComponents
+
+val ndkBuildTask = tasks.register<Exec>("ndkBuild") {
+    group = "build"
+    description = "Builds libskipnetdpi.so and the ciadpi executable with ndk-build"
+
+    workingDir = file("src/main/cpp")
+    val sdkDir = sdkComponents.sdkDirectory.get().asFile
+    val ndkDir = File(sdkDir, "ndk/$ndkVersionName")
+    val isWindows = System.getProperty("os.name").lowercase().contains("win")
+    val ndkBuild = File(ndkDir, if (isWindows) "ndk-build.cmd" else "ndk-build")
+    val outDir = nativeOutDir.get().asFile
+
+    inputs.files(fileTree("src/main/cpp") { exclude("build/**") })
+    inputs.dir(rootProject.file("third_party/hev-socks5-tunnel/src"))
+    inputs.dir(rootProject.file("third_party/hev-socks5-tunnel/third-part"))
+    inputs.dir(rootProject.file("third_party/byedpi"))
+    outputs.dir(outDir)
+
+    commandLine(
+        ndkBuild.absolutePath,
+        "NDK_PROJECT_PATH=.",
+        "APP_BUILD_SCRIPT=Android.mk",
+        "NDK_APPLICATION_MK=Application.mk",
+        "NDK_OUT=${outDir.resolve("obj").absolutePath}",
+        "NDK_LIBS_OUT=${outDir.resolve("libs").absolutePath}",
+        "-j4",
+    )
+}
+
+val prepareNativeLibsTask = tasks.register<Sync>("prepareNativeLibs") {
+    group = "build"
+    description = "Copies native outputs into the packaged jniLibs directory"
+    dependsOn(ndkBuildTask)
+
+    val libsDir = nativeOutDir.get().asFile.resolve("libs")
+    from(libsDir) { include("**/libskipnetdpi.so") }
+    from(libsDir) {
+        include("**/ciadpi")
+        rename { "libciadpi.so" }
+    }
+    into(generatedJniLibsDir.get().asFile)
+}
+
+tasks.matching { it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach {
+    dependsOn(prepareNativeLibsTask)
 }
 
 dependencies {

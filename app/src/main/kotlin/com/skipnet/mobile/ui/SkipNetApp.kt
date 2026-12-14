@@ -1,7 +1,9 @@
 package com.skipnet.mobile.ui
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,10 +23,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -94,8 +99,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.skipnet.mobile.BuildConfig
 import com.skipnet.mobile.LogEntry
@@ -107,6 +115,9 @@ import com.skipnet.mobile.core.EngineStatus
 import com.skipnet.mobile.core.LogLevel
 import com.skipnet.mobile.core.ProxyConfig
 import com.skipnet.mobile.core.StatsSnapshot
+import com.skipnet.mobile.core.dpi.DpiPreset
+import com.skipnet.mobile.core.dpi.DpiStatsSnapshot
+import com.skipnet.mobile.dpi.DpiController
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -118,24 +129,24 @@ import java.util.Locale
 // fields, light primary buttons, red/green radial power discs.
 private val Bg = Color(0xFF000000)
 private val BgRail = Color(0xFF090909)
-private val CardBorder = Color(0x1AFFFFFF)
-private val FieldBg = Color(0xFF262626)
-private val FieldBorder = Color(0xFF4A4A4E)
-private val StrokeColor = Color(0xFF606065)
-private val TextPrimary = Color(0xFFFAFAFA)
-private val TextSecondary = Color(0xFFA1A1A6)
-private val TextTertiary = Color(0xFF6E6E73)
-private val Green = Color(0xFF26B35C)
-private val GreenBright = Color(0xFF4CD47D)
+internal val CardBorder = Color(0x1AFFFFFF)
+internal val FieldBg = Color(0xFF262626)
+internal val FieldBorder = Color(0xFF4A4A4E)
+internal val StrokeColor = Color(0xFF606065)
+internal val TextPrimary = Color(0xFFFAFAFA)
+internal val TextSecondary = Color(0xFFA1A1A6)
+internal val TextTertiary = Color(0xFF6E6E73)
+internal val Green = Color(0xFF26B35C)
+internal val GreenBright = Color(0xFF4CD47D)
 private val GreenDeep = Color(0xFF1B8C49)
 private val GradStartOn = Color(0xFF63E391)
 private val GradEndOn = Color(0xFF26B35C)
 private val OffStroke = Color(0xFFB05948)
 private val GradStartOff = Color(0xFFE6664F)
 private val GradEndOff = Color(0xFF83352A)
-private val Amber = Color(0xFFE5A93D)
-private val Red = Color(0xFFF2635A)
-private val White = Color.White
+internal val Amber = Color(0xFFE5A93D)
+internal val Red = Color(0xFFF2635A)
+internal val White = Color.White
 
 private val VersionTag = "v${BuildConfig.VERSION_NAME}"
 private const val SecretMask = "••••••••••••••••"
@@ -182,18 +193,23 @@ fun SkipNetApp() {
     val logs by ProxyController.logs.collectAsState()
     val stats by ProxyController.stats.collectAsState()
     val startedAt by ProxyController.startedAt.collectAsState()
+    val dpiStatus by DpiController.status.collectAsState()
+    val dpiLogs by DpiController.logs.collectAsState()
+    val dpiStats by DpiController.stats.collectAsState()
+    val dpiStartedAt by DpiController.startedAt.collectAsState()
     var config by remember { mutableStateOf(ProxyController.currentConfig()) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         while (true) {
             ProxyController.refreshStats()
+            DpiController.refreshStats()
             delay(1000)
         }
     }
 
     // Live session timer, driven by the controller so it survives rotations.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(status.state, startedAt) {
         while (status.state == EngineState.RUNNING) {
             now = System.currentTimeMillis()
@@ -209,6 +225,24 @@ fun SkipNetApp() {
         0L
     }
     val timerText = formatDuration(elapsed)
+
+    val dpiRunning = dpiStatus.state == EngineState.RUNNING
+    val dpiStarting = dpiStatus.state == EngineState.STARTING
+    var dpiNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(dpiStatus.state, dpiStartedAt) {
+        while (dpiStatus.state == EngineState.RUNNING) {
+            dpiNow = System.currentTimeMillis()
+            delay(1000)
+        }
+        dpiNow = System.currentTimeMillis()
+    }
+    val dpiStartedAtValue = dpiStartedAt
+    val dpiElapsed = if (dpiRunning && dpiStartedAtValue != null) {
+        (dpiNow - dpiStartedAtValue).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val dpiTimerText = formatDuration(dpiElapsed)
 
     val startProxy: () -> Unit = {
         ContextCompat.startForegroundService(
@@ -244,6 +278,28 @@ fun SkipNetApp() {
         Toast.makeText(context, "Новый секрет создан. Переподключите Telegram.", Toast.LENGTH_LONG).show()
     }
 
+    val vpnPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            DpiController.startService(context)
+        } else {
+            Toast.makeText(
+                context,
+                "Без разрешения VPN режим DPI-VPN недоступен",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    val toggleDpi: () -> Unit = {
+        if (dpiRunning || dpiStarting) {
+            DpiController.stopService(context)
+        } else {
+            val consent = VpnService.prepare(context)
+            if (consent == null) DpiController.startService(context) else vpnPermission.launch(consent)
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Bg)) {
         AppBackground(blurred = tab != 0)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -255,10 +311,17 @@ fun SkipNetApp() {
                         config = config,
                         status = status,
                         stats = stats,
+                        dpiStatus = dpiStatus,
+                        dpiStats = dpiStats,
+                        dpiLogs = dpiLogs,
                         running = running,
                         starting = status.state == EngineState.STARTING,
+                        dpiRunning = dpiRunning,
+                        dpiStarting = dpiStarting,
                         timerText = timerText,
+                        dpiTimerText = dpiTimerText,
                         onToggle = toggleProxy,
+                        onToggleDpi = toggleDpi,
                         onCopyLink = copyLink,
                         onOpenTelegram = openTelegram,
                         onRegenerateSecret = regenerateSecret,
@@ -268,7 +331,10 @@ fun SkipNetApp() {
                         config = config,
                         onSaved = { config = it },
                     )
-                    2 -> LogsTab(modifier = Modifier.fillMaxSize(), logs = logs)
+                    2 -> LogsTab(
+                        modifier = Modifier.fillMaxSize(),
+                        logs = (logs + dpiLogs).sortedBy { it.time },
+                    )
                     else -> InfoTab(modifier = Modifier.fillMaxSize())
                 }
             }
@@ -401,16 +467,24 @@ private fun DashboardTab(
     config: ProxyConfig,
     status: EngineStatus,
     stats: StatsSnapshot,
+    dpiStatus: EngineStatus,
+    dpiStats: DpiStatsSnapshot,
+    dpiLogs: List<LogEntry>,
     running: Boolean,
     starting: Boolean,
+    dpiRunning: Boolean,
+    dpiStarting: Boolean,
     timerText: String,
+    dpiTimerText: String,
     onToggle: () -> Unit,
+    onToggleDpi: () -> Unit,
     onCopyLink: () -> Unit,
     onOpenTelegram: () -> Unit,
     onRegenerateSecret: () -> Unit,
 ) {
     var showSecret by remember { mutableStateOf(false) }
     var confirmRegen by remember { mutableStateOf(false) }
+    var detailTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier
@@ -419,18 +493,58 @@ private fun DashboardTab(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(Modifier.height(4.dp))
-        ConnectHero(running, starting, timerText, status, onToggle)
-        ConnectionCard(
-            config = config,
-            showSecret = showSecret,
-            onToggleSecret = { showSecret = !showSecret },
-            onCopyLink = onCopyLink,
-            onOpenTelegram = onOpenTelegram,
-            onRegenerate = { confirmRegen = true },
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ModePowerCard(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                title = "Telegram",
+                subtitle = "Мессенджер",
+                running = running,
+                starting = starting,
+                error = status.state == EngineState.ERROR,
+                statusText = modeStatusText(status, timerText),
+                onToggle = onToggle,
+            )
+            ModePowerCard(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                title = "DPI-VPN",
+                subtitle = "Все приложения",
+                running = dpiRunning,
+                starting = dpiStarting,
+                error = dpiStatus.state == EngineState.ERROR,
+                statusText = modeStatusText(dpiStatus, dpiTimerText),
+                onToggle = onToggleDpi,
+            )
+        }
+        Text(
+            VersionTag,
+            fontSize = 12.sp,
+            color = TextTertiary,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
-        StatsCard(stats)
-        Spacer(Modifier.height(20.dp))
+        DetailsTabs(selected = detailTab, onSelect = { detailTab = it })
+        if (detailTab == 0) {
+            ConnectionCard(
+                config = config,
+                showSecret = showSecret,
+                onToggleSecret = { showSecret = !showSecret },
+                onCopyLink = onCopyLink,
+                onOpenTelegram = onOpenTelegram,
+                onRegenerate = { confirmRegen = true },
+            )
+            DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
+            StatsCard(stats)
+        } else {
+            DpiDetails(
+                status = dpiStatus,
+                stats = dpiStats,
+                logs = dpiLogs,
+                running = dpiRunning,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
     }
 
     if (confirmRegen) {
@@ -456,71 +570,120 @@ private fun DashboardTab(
 }
 
 @Composable
-private fun ConnectHero(
+private fun ModePowerCard(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
     running: Boolean,
     starting: Boolean,
-    timerText: String,
-    status: EngineStatus,
+    error: Boolean,
+    statusText: String,
     onToggle: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0x14000000),
+        border = BorderStroke(
+            1.dp,
+            if (running) GreenBright.copy(alpha = 0.45f) else CardBorder,
+        ),
     ) {
-        // Service label and status, uppercase like the desktop home page.
-        Text(
-            "TELEGRAM",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 1.6.sp,
-            color = TextPrimary.copy(alpha = 0.8f),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            when {
-                starting -> "ПОДКЛЮЧЕНИЕ"
-                running -> "ПОДКЛЮЧЕНО"
-                status.state == EngineState.ERROR -> "ОШИБКА"
-                else -> "ОТКЛЮЧЕНО"
-            },
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp,
-            color = TextPrimary,
-        )
-        Spacer(Modifier.height(14.dp))
-        BigPowerButton(running, starting, onToggle)
-        Spacer(Modifier.height(12.dp))
-        // The timer occupies a fixed slot so the disc never shifts.
-        Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
-            if (running) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                title,
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.weight(1f))
+            ModePowerButton(
+                running = running,
+                starting = starting,
+                diameter = 116.dp,
+                onToggle = onToggle,
+            )
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.height(20.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    timerText,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = TextPrimary,
+                    statusText,
+                    color = when {
+                        error -> Red
+                        running -> GreenBright
+                        else -> TextSecondary
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = if (running) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Text(VersionTag, fontSize = 12.sp, color = TextTertiary)
-        if (status.state == EngineState.ERROR) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                status.detail,
-                color = Red,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
         }
     }
 }
 
 @Composable
-private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> Unit) {
+private fun DetailsTabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x1AFFFFFF))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        DetailsTab("Telegram", selected == 0, Modifier.weight(1f)) { onSelect(0) }
+        DetailsTab("DPI-VPN", selected == 1, Modifier.weight(1f)) { onSelect(1) }
+    }
+}
+
+@Composable
+private fun DetailsTab(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (active) Color(0x26FFFFFF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (active) TextPrimary else TextSecondary,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun modeStatusText(status: EngineStatus, timer: String): String = when {
+    status.state == EngineState.STARTING -> "Запуск…"
+    status.state == EngineState.RUNNING -> timer.ifBlank { "Работает" }
+    status.state == EngineState.ERROR -> "Ошибка"
+    else -> "Выключен"
+}
+
+@Composable
+private fun ModePowerButton(
+    running: Boolean,
+    starting: Boolean,
+    diameter: Dp,
+    onToggle: () -> Unit,
+) {
     val transition = rememberInfiniteTransition(label = "power-glow")
     val glow by transition.animateFloat(
         initialValue = 0f,
@@ -532,7 +695,7 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
     val accent = if (running) GreenBright else GradStartOff
     val borderColor = if (running) GreenBright else OffStroke
 
-    Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(diameter * 1.26f), contentAlignment = Alignment.Center) {
         // Soft radial halo, matching the desktop power-disc backdrop blur.
         Box(
             Modifier
@@ -552,7 +715,7 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
         )
         Box(
             Modifier
-                .size(150.dp)
+                .size(diameter)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(CircleShape)
                 .drawBehind {
@@ -573,19 +736,19 @@ private fun BigPowerButton(running: Boolean, starting: Boolean, onToggle: () -> 
                 starting -> CircularProgressIndicator(
                     color = White,
                     strokeWidth = 3.dp,
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(diameter * 0.30f),
                 )
                 running -> Icon(
                     Icons.Outlined.Pause,
-                    contentDescription = "Остановить прокси",
+                    contentDescription = "Остановить",
                     tint = White,
-                    modifier = Modifier.size(58.dp),
+                    modifier = Modifier.size(diameter * 0.40f),
                 )
                 else -> Icon(
                     Icons.Outlined.PowerSettingsNew,
-                    contentDescription = "Запустить прокси",
+                    contentDescription = "Запустить",
                     tint = White,
-                    modifier = Modifier.size(58.dp),
+                    modifier = Modifier.size(diameter * 0.40f),
                 )
             }
         }
@@ -635,7 +798,7 @@ private fun ConnectionCard(
 }
 
 @Composable
-private fun IconToolButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+internal fun IconToolButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.size(42.dp),
@@ -1004,6 +1167,7 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
             )
             IconToolButton(Icons.Outlined.Delete, "Очистить журнал") {
                 ProxyController.clearLogs()
+                DpiController.clearLogs()
                 filter = ""
             }
         }
@@ -1104,19 +1268,20 @@ private fun InfoTab(modifier: Modifier) {
             CardTitle("Что это за приложение?")
             Spacer(Modifier.height(14.dp))
             Text(
-                "SkipNetMobile — это удобный локальный MTProto‑прокси для Android. " +
-                    "Он принимает obfuscated handshake от Telegram и уводит трафик в дата‑центры " +
-                    "через WebSocket, поэтому Telegram работает стабильно даже при замедлении.",
+                "SkipNetMobile — это два независимых инструмента в одном приложении. " +
+                    "Режим Telegram поднимает локальный MTProto-прокси и уводит трафик " +
+                    "мессенджера через WebSocket. Режим DPI-VPN обходит блокировки DPI " +
+                    "для всех приложений на телефоне.",
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(12.dp))
             Bullet("Telegram — встроенный прокси для сообщений, звонков, видео и файлов.")
-            Bullet("Cloudflare, Worker и TCP — резервные маршруты, когда прямое подключение недоступно.")
+            Bullet("DPI-VPN — системный туннель для всех приложений через byedpi.")
+            Bullet("Оба режима работают одновременно и управляются отдельными кнопками.")
             Spacer(Modifier.height(12.dp))
             Text(
-                "Включить или выключить прокси можно одной кнопкой на главной. " +
-                    "Приложение работает в фоне через foreground‑сервис.",
+                "Приложение работает в фоне через два независимых foreground-сервиса.",
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -1125,12 +1290,12 @@ private fun InfoTab(modifier: Modifier) {
         CardBox {
             CardTitle("Как подключить")
             Spacer(Modifier.height(12.dp))
-            Step("1", "Запустите прокси и разрешите уведомление.")
-            Step("2", "Нажмите «Открыть в Telegram» и подтвердите добавление прокси.")
-            Step("3", "Оставьте приложение в фоне — прокси продолжит работать.")
+            Step("1", "Включите нужный режим: Telegram или DPI-VPN.")
+            Step("2", "Для Telegram нажмите «Открыть в Telegram» и подтвердите добавление прокси.")
+            Step("3", "Для DPI-VPN разрешите системный VPN и оставьте приложение в фоне.")
             Spacer(Modifier.height(10.dp))
             Text(
-                "Приложение не является VPN и не расшифровывает переписку: MTProto‑трафик остаётся зашифрованным.",
+                "Режимы независимы: DPI-VPN не меняет и не останавливает Telegram-прокси.",
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1142,6 +1307,14 @@ private fun InfoTab(modifier: Modifier) {
             Bullet("Fake TLS (ee‑секрет) не используется: он нужен для внешних прокси, а локальный listener доступен только с этого телефона.")
             Bullet("Пул прямых WebSocket‑соединений прогрет заранее; медиа и обычный трафик идут отдельными слотами.")
             Bullet("CF‑домены обновляются из GitHub раз в сутки; без сети используется встроенный список.")
+        }
+
+        CardBox {
+            CardTitle("Важно")
+            Spacer(Modifier.height(12.dp))
+            Bullet("Это не VPN для анонимности и не инструмент обхода законных ограничений.")
+            Bullet("Обход DPI может нарушать условия тарифного плана оператора. Используйте только там, где это разрешено законом.")
+            Bullet("Приложение не расшифровывает и не собирает содержимое трафика.")
         }
 
         CardBox {
@@ -1181,7 +1354,7 @@ private fun InfoTab(modifier: Modifier) {
 }
 
 @Composable
-private fun Step(number: String, text: String) {
+internal fun Step(number: String, text: String) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
         Box(
             Modifier
@@ -1198,7 +1371,7 @@ private fun Step(number: String, text: String) {
 }
 
 @Composable
-private fun Bullet(text: String) {
+internal fun Bullet(text: String) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
         Box(
             Modifier
@@ -1215,7 +1388,7 @@ private fun Bullet(text: String) {
 // ---- Shared building blocks ------------------------------------------------
 
 @Composable
-private fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -1227,17 +1400,17 @@ private fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnSc
 }
 
 @Composable
-private fun CardTitle(text: String) {
+internal fun CardTitle(text: String) {
     Text(text, color = TextPrimary, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
-private fun FieldLabel(text: String) {
+internal fun FieldLabel(text: String) {
     Text(text, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
-private fun MonoField(value: String) {
+internal fun MonoField(value: String) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = FieldBg,
@@ -1258,7 +1431,7 @@ private fun MonoField(value: String) {
 }
 
 @Composable
-private fun DarkTextField(
+internal fun DarkTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -1305,7 +1478,7 @@ private fun DarkTextField(
 }
 
 @Composable
-private fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
         onCheckedChange = onChange,
@@ -1321,7 +1494,7 @@ private fun DarkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1339,7 +1512,7 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun OutlineButton(
+internal fun OutlineButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -1360,7 +1533,7 @@ private fun OutlineButton(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, mono: Boolean) {
+internal fun InfoRow(label: String, value: String, mono: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(0.4f))
         Text(
@@ -1385,14 +1558,14 @@ private fun formatDuration(ms: Long): String {
     return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
 }
 
-private fun statusLabel(state: EngineState): String = when (state) {
+internal fun statusLabel(state: EngineState): String = when (state) {
     EngineState.RUNNING -> "Включено"
     EngineState.STARTING -> "Запуск…"
     EngineState.ERROR -> "Ошибка"
     EngineState.STOPPED -> "Выключено"
 }
 
-private fun statusColor(state: EngineState): Color = when (state) {
+internal fun statusColor(state: EngineState): Color = when (state) {
     EngineState.RUNNING -> GreenBright
     EngineState.STARTING -> Amber
     EngineState.ERROR -> Red
@@ -1413,7 +1586,7 @@ private fun levelColor(level: LogLevel): Color = when (level) {
     LogLevel.ERROR -> Red
 }
 
-private fun humanBytes(n: Long): String {
+internal fun humanBytes(n: Long): String {
     if (n < 1024) return "$n B"
     val units = arrayOf("KB", "MB", "GB", "TB")
     var value = n.toDouble()

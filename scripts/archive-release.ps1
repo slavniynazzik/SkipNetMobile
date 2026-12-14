@@ -144,7 +144,84 @@ Write-Step "Creating $sourceName"
 & git -C $repoRoot archive --format=zip --prefix="SkipNetMobile-$version/" --output="$sourcePath" $tag
 if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
 
-$bundleName = "skipnetmobile-$version.bundle"
+# git archive records submodules only as empty gitlink entries. Add the pinned
+# third-party sources (recursively) so the archive can be built offline.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$prefix = "SkipNetMobile-$version/"
+
+function Get-Gitlinks([string]$RepoDir, [string]$Ish) {
+    $result = @()
+    $lines = & git -C $RepoDir ls-tree -r $Ish 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "git ls-tree failed in $RepoDir ($Ish)" }
+    foreach ($line in $lines) {
+        if ($line -match '^160000\s+commit\s+([0-9a-f]{40})\t(.+)$') {
+            $result += [ordered]@{ path = ($Matches[2] -replace '\\', '/'); commit = $Matches[1] }
+        }
+    }
+    return $result
+}
+
+$submodules = @()
+
+function Add-SubmoduleSources([string]$RepoDir, [string]$Ish, [string]$PathPrefix) {
+    foreach ($link in (Get-Gitlinks $RepoDir $Ish)) {
+        $childDir = Join-Path $RepoDir ($link.path -replace '/', '\')
+        if (-not (Test-Path -LiteralPath (Join-Path $childDir '.git'))) {
+            throw "Submodule checkout missing for $PathPrefix$($link.path)"
+        }
+        $childPrefix = "$PathPrefix$($link.path)"
+        $script:submodules += [ordered]@{ path = $childPrefix; commit = $link.commit }
+
+        $tempZip = Join-Path ([System.IO.Path]::GetTempPath()) ("skipnet-sub-" + [guid]::NewGuid().ToString('N') + ".zip")
+        & git -C $childDir archive --format=zip --output="$tempZip" $link.commit
+        if ($LASTEXITCODE -ne 0) { throw "git archive failed for $childPrefix at $($link.commit)" }
+        try {
+            $inner = [System.IO.Compression.ZipFile]::OpenRead($tempZip)
+            try {
+                foreach ($entry in $inner.Entries) {
+                    if ($entry.FullName.EndsWith('/')) { continue }
+                    $entryName = "$prefix$childPrefix/$($entry.FullName)"
+                    $targetEntry = $zip.GetEntry($entryName)
+                    if ($targetEntry) { $targetEntry.Delete() }
+                    $created = $zip.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+                    $out = $created.Open()
+                    try {
+                        $src = $entry.Open()
+                        try { $src.CopyTo($out) } finally { $src.Dispose() }
+                    }
+                    finally { $out.Dispose() }
+                }
+            }
+            finally { $inner.Dispose() }
+        }
+        finally { Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue }
+
+        Add-SubmoduleSources $childDir $link.commit "$childPrefix/"
+    }
+}
+
+$zip = [System.IO.Compression.ZipFile]::Open($sourcePath, [System.IO.Compression.ZipArchiveMode]::Update)
+try {
+    Add-SubmoduleSources $repoRoot $tag ''
+}
+finally {
+    $zip.Dispose()
+}
+if (-not $submodules) {
+    $previousEap = $ErrorActionPreference
+    $ErrorActionPreference = 'SilentlyContinue'
+    & git -C $repoRoot cat-file -e "${tag}:.gitmodules" 2>&1 | Out-Null
+    $hasGitmodules = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $previousEap
+    if ($hasGitmodules) {
+        throw "Tag $tag declares submodules but none were embedded; refusing an incomplete source archive"
+    }
+    Write-Step "Tag $tag has no submodules"
+}
+Write-Step "Embedded $(@($submodules).Count) submodule trees into $sourceName"
+
+$bundleName = "SkipNetMobile-v$version.bundle"
 $bundlePath = Join-Path $target $bundleName
 Write-Step "Creating $bundleName"
 & git -C $repoRoot bundle create "$bundlePath" --all
@@ -172,6 +249,7 @@ $manifest = [ordered]@{
     apk        = $apkName
     apkSha256  = $apkSha
     apkBytes   = (Get-Item -LiteralPath $apkPath).Length
+    submodules = @($submodules)
     files      = @($files | ForEach-Object {
         [ordered]@{
             name   = $_.Name

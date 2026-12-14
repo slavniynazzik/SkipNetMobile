@@ -38,6 +38,20 @@
                 android:value="local_mtproto_websocket_proxy" />
         </service>
 
+        <service
+            android:name="com.skipnet.mobile.dpi.DpiVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local_dpi_bypass_vpn" />
+        </service>
+
     </application>
 
 </manifest>

@@ -101,9 +101,9 @@ else {
 }
 
 # --- Git bundle ------------------------------------------------------------
-$bundle = Join-Path $target "skipnetmobile-$version.bundle"
+$bundle = Join-Path $target "SkipNetMobile-v$version.bundle"
 if (-not (Test-Path -LiteralPath $bundle)) {
-    $failures.Add("Missing bundle: skipnetmobile-$version.bundle")
+    $failures.Add("Missing bundle: SkipNetMobile-v$version.bundle")
 }
 else {
     $previous = $ErrorActionPreference
@@ -115,6 +115,16 @@ else {
     else { Write-Step 'Git bundle verified' }
 }
 
+# --- Manifest --------------------------------------------------------------
+$manifestPath = Join-Path $target 'manifest.json'
+$manifest = $null
+if (Test-Path -LiteralPath $manifestPath) {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+else {
+    $failures.Add('Missing manifest.json')
+}
+
 # --- Source zip ------------------------------------------------------------
 $source = Join-Path $target "source-$tag.zip"
 if (-not (Test-Path -LiteralPath $source)) {
@@ -124,12 +134,57 @@ else {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     try {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($source)
-        $zip.Dispose()
+        try {
+            $names = @($zip.Entries | ForEach-Object { $_.FullName })
+        }
+        finally {
+            $zip.Dispose()
+        }
+        $required = @('app/build.gradle.kts')
+        $previousEap = $ErrorActionPreference
+        $ErrorActionPreference = 'SilentlyContinue'
+        & git -C $repoRoot cat-file -e "${tag}:app/src/main/cpp/Android.mk" 2>&1 | Out-Null
+        $hasNative = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $previousEap
+        if ($hasNative) { $required += 'app/src/main/cpp/Android.mk' }
+        if ($manifest -and @($manifest.submodules | Where-Object { $_ }).Count -gt 0) {
+            $required += @(
+                'third_party/byedpi/src/main.c',
+                'third_party/byedpi/LICENSE',
+                'third_party/hev-socks5-tunnel/src/hev-main.c',
+                'third_party/hev-socks5-tunnel/third-part/hev-task-system/Makefile'
+            )
+        }
+        foreach ($entry in $required) {
+            if (-not ($names | Where-Object { $_ -like "*/$entry" })) {
+                $failures.Add("Source zip is missing $entry")
+            }
+        }
         Write-Step 'Source zip verified'
     }
     catch {
         $failures.Add("Source zip is corrupt: $($_.Exception.Message)")
     }
+}
+
+# --- Submodule pins --------------------------------------------------------
+if ($manifest) {
+    $current = @{}
+    foreach ($line in (& git -C $repoRoot submodule status --recursive 2>$null)) {
+        if ($line -match '^\s*([0-9a-f]{40})\s+(\S+)') {
+            $current[$Matches[2] -replace '\\', '/'] = $Matches[1]
+        }
+    }
+    foreach ($sub in @($manifest.submodules)) {
+        if (-not $sub) { continue }
+        if (-not $current.ContainsKey($sub.path)) {
+            $failures.Add("Submodule not present in checkout: $($sub.path)")
+        }
+        elseif ($current[$sub.path] -ne $sub.commit) {
+            $failures.Add("Submodule pin mismatch: $($sub.path)")
+        }
+    }
+    Write-Step 'Submodule pins checked'
 }
 
 if ($failures.Count -gt 0) {
