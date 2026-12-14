@@ -73,6 +73,12 @@
       "source": "git-history-analysis"
     },
     {
+      "trigger": "Adding or changing a Compose screen, card, button or animation",
+      "action": "Follow DESIGN.md: use only SkipTypography roles (12/14/16/18/22 sp), shared colour tokens and 10/14/18 dp radii. Buttons are filled or soft with no rectangular border; cards use CardBox; page changes use AnimatedTabContent fade/scale/blur-in and the wallpaper blur animates over 520 ms. Keep copy and tokens aligned with desktop SkipNet.",
+      "confidence": 0.95,
+      "source": "ui-design-pass"
+    },
+    {
       "trigger": "Editing the foreground service or notifications",
       "action": "Keep the service exported=false with foregroundServiceType special_use, use immutable PendingIntents, check POST_NOTIFICATIONS before refreshing, and provide Restart and Stop actions plus 2-second stats.",
       "confidence": 0.9,

@@ -192,7 +192,10 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
   with single-line title/subtitle/status. The `[ Telegram ] [ DPI-VPN ]`
   segmented control only selects details; it must not call `toggle`.
 - **Example:** `DpiVpnService.ACTION_STOP` stops only the TUN, `ciadpi` and its
-  notification; `ProxyService` is untouched.
+  notification; `ProxyService` is untouched. Both foreground notifications use
+  the SkipNet logo silhouette (`drawable-xxxhdpi/ic_stat_skipnet.png`, white
+  alpha mask generated from `logo.png`) and a `BigTextStyle` expanded view with
+  address/port, profile, connections, traffic and packet counters.
 
 ### Pattern 12: DPI argv and VpnService safety
 
@@ -228,6 +231,21 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
   other secrets.
 - **Example:** `release/v1.0.0` was backfilled and verified byte-for-byte against
   the GitHub APK SHA-256.
+
+### Pattern 14: Shared visual language with desktop SkipNet
+
+- **When to use:** any screen, card, button, field, status or motion change.
+- **Implementation:** read `DESIGN.md` (this repo) together with desktop
+  `DESIGN.md`. Use only `SkipTypography` roles (12/14/16/18/22 sp), the shared
+  colour tokens and radii from the design file. Buttons are filled
+  (`Button`) or soft (`SoftButton`/`IconToolButton`, `0x14FFFFFF`, no `border`);
+  never add rectangular outlines to buttons. Cards use `CardBox` (soft surface +
+  `1 dp CardBorder`). Page switches use `AnimatedTabContent` (fade + scale +
+  blur-in); the wallpaper blurs over 520 ms. Keep Russian copy identical in tone
+  to desktop SkipNet and update both design files when a shared token changes.
+- **Example:** v1.1.x UI pass removed `OutlinedButton`/bordered icon buttons,
+  moved the version into the header, made the Telegram link action a full-width
+  primary button, and introduced blur-in page transitions.
 
 ## Best Practices
 

@@ -167,11 +167,25 @@ class ProxyService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (running) {
+            val config = ProxyController.currentConfig()
+            val details = buildString {
+                appendLine("Telegram-прокси работает.")
+                appendLine("Адрес: ${config.endpoint()}")
+                appendLine(
+                    "Соединения: активных ${stats.activeConnections} · всего ${stats.totalConnections}",
+                )
+                appendLine(
+                    "Трафик: принято ${humanBytes(stats.bytesUp)} · отдано ${humanBytes(stats.bytesDown)}",
+                )
+                append("DPI-VPN работает независимо.")
+            }
             val statsLine = "Принято ${humanBytes(stats.bytesUp)} · Отдано ${humanBytes(stats.bytesDown)}"
             builder.setSubText(statsLine)
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(details))
             builder.addAction(0, "Перезапустить", restartIntent)
             builder.addAction(0, "Остановить", stopIntent)
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         }
         return builder.build()
     }

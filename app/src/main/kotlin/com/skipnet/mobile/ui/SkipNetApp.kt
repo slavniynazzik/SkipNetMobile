@@ -1,4 +1,4 @@
-package com.skipnet.mobile.ui
+﻿package com.skipnet.mobile.ui
 
 import android.app.Activity
 import android.content.Intent
@@ -8,17 +8,30 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +71,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -78,6 +90,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -155,12 +168,14 @@ private val PageTitles = listOf("Главная", "Настройки", "Лог�
 
 private val SkipTypography = Typography(
     headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
 )
 
 @Composable
@@ -303,9 +318,12 @@ fun SkipNetApp() {
     Box(Modifier.fillMaxSize().background(Bg)) {
         AppBackground(blurred = tab != 0)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            AppHeader(title = PageTitles[tab], status = status)
-            Box(Modifier.weight(1f)) {
-                when (tab) {
+            AppHeader(title = PageTitles[tab])
+            AnimatedTabContent(
+                selected = tab,
+                modifier = Modifier.weight(1f),
+            ) { target ->
+                when (target) {
                     0 -> DashboardTab(
                         modifier = Modifier.fillMaxSize(),
                         config = config,
@@ -343,32 +361,96 @@ fun SkipNetApp() {
     }
 }
 
+/**
+ * Soft tab change: fade + a short scale, plus a blur that resolves to sharp
+ * (mirrors the desktop app's 500 ms wallpaper blur transition).
+ * Blur is a no-op below Android 12, where the fade/scale still animates.
+ */
+@Composable
+private fun AnimatedTabContent(
+    selected: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable (Int) -> Unit,
+) {
+    AnimatedContent(
+        targetState = selected,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.985f, animationSpec = tween(300, easing = FastOutSlowInEasing))) togetherWith
+                (fadeOut(tween(160)) +
+                    scaleOut(targetScale = 0.99f, animationSpec = tween(160)))
+        },
+        label = "page-transition",
+    ) { target ->
+        BlurIn(key = target) { content(target) }
+    }
+}
+
+@Composable
+private fun BlurIn(
+    key: Any?,
+    fillMaxSize: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    var sharp by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { sharp = true }
+    val blur by animateFloatAsState(
+        targetValue = if (sharp) 0f else 9f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "content-blur-in",
+    )
+    val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+    val blurModifier = if (blur > 0.05f && Build.VERSION.SDK_INT >= 31) Modifier.blur(blur.dp) else Modifier
+    Box(sizeModifier.then(blurModifier)) {
+        content()
+    }
+}
+
 // ---- Desktop background artwork --------------------------------------------
 
 @Composable
 private fun AppBackground(blurred: Boolean) {
     // Same artwork as the desktop app (map_darktheme.svg), rotated 90° and
     // cover-cropped to a 1080x2340 portrait so the shapes keep desktop scale.
-    // Desktop dims it to 65% and blurs it on every page except Home; we mirror
-    // that, gating the blur to API 31+.
-    val modifier = if (blurred && Build.VERSION.SDK_INT >= 31) {
-        Modifier.fillMaxSize().blur(28.dp)
-    } else {
-        Modifier.fillMaxSize()
-    }
+    // Desktop dims it to 65% and blurs it on every page except Home; mirror
+    // that with a slow, soft transition instead of an instant snap.
+    val targetBlur = if (blurred) 28f else 0f
+    val blur by animateFloatAsState(
+        targetValue = targetBlur,
+        animationSpec = tween(520, easing = FastOutSlowInEasing),
+        label = "backdrop-blur",
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (blurred) 0.48f else 0.65f,
+        animationSpec = tween(520, easing = FastOutSlowInEasing),
+        label = "backdrop-alpha",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (blurred) 1.035f else 1f,
+        animationSpec = tween(520, easing = FastOutSlowInEasing),
+        label = "backdrop-scale",
+    )
+    val blurModifier = if (Build.VERSION.SDK_INT >= 31) Modifier.blur(blur.dp) else Modifier
     Image(
         painter = painterResource(R.drawable.bg_main),
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        alpha = 0.65f,
-        modifier = modifier,
+        alpha = alpha,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(blurModifier),
     )
 }
 
 // ---- Chrome: header + bottom rail ------------------------------------------
 
 @Composable
-private fun AppHeader(title: String, status: EngineStatus) {
+private fun AppHeader(title: String) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -379,31 +461,15 @@ private fun AppHeader(title: String, status: EngineStatus) {
             painter = painterResource(R.drawable.logo),
             contentDescription = null,
             colorFilter = ColorFilter.tint(TextSecondary),
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(26.dp),
         )
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         Spacer(Modifier.weight(1f))
-        StatusBadge(status.state)
-    }
-}
-
-@Composable
-private fun StatusBadge(state: EngineState) {
-    val color = statusColor(state)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Spacer(Modifier.width(6.dp))
         Text(
-            statusLabel(state),
-            color = TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            VersionTag,
+            color = TextTertiary,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -451,9 +517,8 @@ private fun NavItem(icon: ImageVector, label: String, active: Boolean, modifier:
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            fontSize = 11.sp,
+            style = if (active) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
             color = if (active) TextPrimary else TextSecondary,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
     }
@@ -519,30 +584,46 @@ private fun DashboardTab(
             )
         }
         Text(
-            VersionTag,
-            fontSize = 12.sp,
+            "Режимы работают независимо — можно включить оба.",
             color = TextTertiary,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
         DetailsTabs(selected = detailTab, onSelect = { detailTab = it })
-        if (detailTab == 0) {
-            ConnectionCard(
-                config = config,
-                showSecret = showSecret,
-                onToggleSecret = { showSecret = !showSecret },
-                onCopyLink = onCopyLink,
-                onOpenTelegram = onOpenTelegram,
-                onRegenerate = { confirmRegen = true },
-            )
-            DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
-            StatsCard(stats)
-        } else {
-            DpiDetails(
-                status = dpiStatus,
-                stats = dpiStats,
-                logs = dpiLogs,
-                running = dpiRunning,
-            )
+        AnimatedContent(
+            targetState = detailTab,
+            transitionSpec = {
+                (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.99f, animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
+                    (fadeOut(tween(140)) +
+                        scaleOut(targetScale = 0.995f, animationSpec = tween(140)))
+            },
+            label = "details-transition",
+        ) { target ->
+            BlurIn(key = target, fillMaxSize = false) {
+                if (target == 0) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ConnectionCard(
+                            config = config,
+                            showSecret = showSecret,
+                            onToggleSecret = { showSecret = !showSecret },
+                            onCopyLink = onCopyLink,
+                            onOpenTelegram = onOpenTelegram,
+                            onRegenerate = { confirmRegen = true },
+                        )
+                        DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
+                        StatsCard(stats)
+                    }
+                } else {
+                    DpiDetails(
+                        status = dpiStatus,
+                        stats = dpiStats,
+                        logs = dpiLogs,
+                        running = dpiRunning,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -580,24 +661,35 @@ private fun ModePowerCard(
     statusText: String,
     onToggle: () -> Unit,
 ) {
+    val cardColor by animateColorAsState(
+        targetValue = when {
+            running -> Color(0x2426B35C)
+            error -> Color(0x1FF2635A)
+            else -> Color(0x0DFFFFFF)
+        },
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "mode-card-color",
+    )
+    val statusColor = when {
+        error -> Red
+        running -> GreenBright
+        starting -> Amber
+        else -> TextSecondary
+    }
+
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0x14000000),
-        border = BorderStroke(
-            1.dp,
-            if (running) GreenBright.copy(alpha = 0.45f) else CardBorder,
-        ),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
     ) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 16.dp),
+            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 title,
                 color = TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -605,7 +697,7 @@ private fun ModePowerCard(
             Text(
                 subtitle,
                 color = TextSecondary,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -613,20 +705,26 @@ private fun ModePowerCard(
             ModePowerButton(
                 running = running,
                 starting = starting,
-                diameter = 116.dp,
+                diameter = 118.dp,
                 onToggle = onToggle,
             )
             Spacer(Modifier.weight(1f))
-            Box(Modifier.height(20.dp), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.height(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     statusText,
-                    color = when {
-                        error -> Red
-                        running -> GreenBright
-                        else -> TextSecondary
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = if (running) FontWeight.Medium else FontWeight.Normal,
+                    color = statusColor,
+                    style = if (running) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -652,19 +750,28 @@ private fun DetailsTabs(selected: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun DetailsTab(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val background by animateColorAsState(
+        targetValue = if (active) Color(0x26FFFFFF) else Color.Transparent,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "tab-background",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) TextPrimary else TextSecondary,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "tab-content-color",
+    )
     Box(
         modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (active) Color(0x26FFFFFF) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .background(background)
+            .pressable(onClick)
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (active) TextPrimary else TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentColor,
+            style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
         )
     }
@@ -672,7 +779,7 @@ private fun DetailsTab(label: String, active: Boolean, modifier: Modifier, onCli
 
 private fun modeStatusText(status: EngineStatus, timer: String): String = when {
     status.state == EngineState.STARTING -> "Запуск…"
-    status.state == EngineState.RUNNING -> timer.ifBlank { "Работает" }
+    status.state == EngineState.RUNNING -> if (timer.isBlank()) "Работает" else "Работает · $timer"
     status.state == EngineState.ERROR -> "Ошибка"
     else -> "Выключен"
 }
@@ -692,6 +799,13 @@ private fun ModePowerButton(
         label = "glowAlpha",
     )
     val scale by animateFloatAsState(if (running) 1f else 0.97f, label = "scale")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "power-press",
+    )
     val accent = if (running) GreenBright else GradStartOff
     val borderColor = if (running) GreenBright else OffStroke
 
@@ -716,7 +830,7 @@ private fun ModePowerButton(
         Box(
             Modifier
                 .size(diameter)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .graphicsLayer { scaleX = scale * pressScale; scaleY = scale * pressScale }
                 .clip(CircleShape)
                 .drawBehind {
                     // Desktop uses a radial gradient anchored at 30% / 45%.
@@ -729,7 +843,11 @@ private fun ModePowerButton(
                     )
                 }
                 .border(2.dp, borderColor, CircleShape)
-                .clickable(onClick = onToggle),
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    onClick = onToggle,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -785,12 +903,29 @@ private fun ConnectionCard(
                 onClick = onToggleSecret,
             )
             IconToolButton(Icons.Outlined.ContentCopy, "Копировать ссылку", onCopyLink)
-            IconToolButton(Icons.AutoMirrored.Outlined.OpenInNew, "Открыть в Telegram", onOpenTelegram)
             IconToolButton(Icons.Outlined.Refresh, "Новый секрет", onRegenerate)
         }
         Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = onOpenTelegram,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TextPrimary,
+                contentColor = Color(0xFF111111),
+            ),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Открыть в Telegram", style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(12.dp))
         Text(
-            "Вставьте ссылку в Telegram → Настройки → Продвинутые настройки → Тип соединения, или нажмите ↗ для автоматического подключения.",
+            "Вставьте ссылку в Telegram → Настройки → Продвинутые настройки → Тип соединения, или нажмите кнопку выше для автоматического подключения.",
             color = TextSecondary,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -799,16 +934,15 @@ private fun ConnectionCard(
 
 @Composable
 internal fun IconToolButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(42.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0x80181818),
-        border = BorderStroke(1.dp, StrokeColor),
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x14FFFFFF))
+            .pressable(onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(18.dp))
-        }
+        Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -852,7 +986,7 @@ private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
                 if (show) secret else SecretMask,
                 color = TextPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -913,13 +1047,12 @@ private fun StatsCard(stats: StatsSnapshot) {
 @Composable
 private fun StatItem(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(label, color = TextSecondary, fontSize = 12.sp, maxLines = 1)
+        Text(label, color = TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         Spacer(Modifier.height(2.dp))
         Text(
             value,
             color = TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1022,9 +1155,9 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
             Spacer(Modifier.height(12.dp))
             Text(domainStatus, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(10.dp))
-            OutlineButton(
+            SoftButton(
                 onClick = {
-                    if (domainsRefreshing) return@OutlineButton
+                    if (domainsRefreshing) return@SoftButton
                     domainsRefreshing = true
                     ProxyController.refreshCfDomains { result ->
                         Handler(Looper.getMainLooper()).post {
@@ -1082,7 +1215,7 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
             Spacer(Modifier.height(14.dp))
             SecretField(config.secretHex, showSecret, onToggle = { showSecret = !showSecret })
             Spacer(Modifier.height(12.dp))
-            OutlineButton(
+            SoftButton(
                 onClick = {
                     ProxyController.regenerateSecret()
                     onSaved(ProxyController.currentConfig())
@@ -1117,14 +1250,14 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
                     Toast.makeText(context, it.message ?: "Ошибка сохранения", Toast.LENGTH_LONG).show()
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(46.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = TextPrimary,
                 contentColor = Color(0xFF111111),
             ),
         ) {
-            Text("Сохранить настройки", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Сохранить настройки", style = MaterialTheme.typography.labelLarge)
         }
 
         Text(
@@ -1173,11 +1306,30 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
         }
         HorizontalDivider(color = CardBorder)
         if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.Article,
+                    contentDescription = null,
+                    tint = TextTertiary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    if (logs.isEmpty()) "Пока пусто. Запустите прокси." else "Ничего не найдено.",
+                    if (logs.isEmpty()) "Журнал пуст" else "Ничего не найдено",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (logs.isEmpty()) "Включите Telegram или DPI-VPN — события появятся здесь."
+                    else "Измените запрос или очистите фильтр.",
                     color = TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
                 )
             }
         } else {
@@ -1205,15 +1357,15 @@ private fun SearchField(
         border = BorderStroke(1.dp, FieldBorder),
         modifier = modifier,
     ) {
-        Box(Modifier.height(42.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.height(44.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
-                Text(placeholder, color = TextTertiary, fontSize = 13.sp)
+                Text(placeholder, color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
                 cursorBrush = SolidColor(TextPrimary),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1231,14 +1383,18 @@ private fun LogRow(entry: LogEntry) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(time, color = TextTertiary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        Text(
+            time,
+            color = TextTertiary,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+        )
         Spacer(Modifier.width(8.dp))
         Text(
             levelLabel(entry.level),
             color = color,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.padding(top = 1.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -1246,8 +1402,7 @@ private fun LogRow(entry: LogEntry) {
             entry.message,
             color = TextPrimary.copy(alpha = 0.9f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
+            style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
         )
     }
@@ -1363,7 +1518,7 @@ internal fun Step(number: String, text: String) {
                 .background(Color(0x1AFFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(number, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(number, color = TextPrimary, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
         }
         Spacer(Modifier.width(10.dp))
         Text(text, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
@@ -1392,7 +1547,7 @@ internal fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnS
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
+        color = Color(0x0FFFFFFF),
         border = BorderStroke(1.dp, CardBorder),
     ) {
         Column(Modifier.padding(20.dp), content = content)
@@ -1406,7 +1561,7 @@ internal fun CardTitle(text: String) {
 
 @Composable
 internal fun FieldLabel(text: String) {
-    Text(text, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Text(text, color = TextPrimary, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable
@@ -1422,7 +1577,7 @@ internal fun MonoField(value: String) {
                 value,
                 color = TextPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1464,9 +1619,8 @@ internal fun DarkTextField(
                     minLines = minLines,
                     maxLines = if (singleLine) 1 else 5,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    textStyle = TextStyle(
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = TextPrimary,
-                        fontSize = 13.sp,
                         fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
                     ),
                     cursorBrush = SolidColor(TextPrimary),
@@ -1502,7 +1656,7 @@ internal fun SwitchRow(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = TextPrimary, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
@@ -1512,18 +1666,18 @@ internal fun SwitchRow(
 }
 
 @Composable
-internal fun OutlineButton(
+internal fun SoftButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    OutlinedButton(
+    Button(
         onClick = onClick,
-        modifier = modifier.height(42.dp),
+        modifier = modifier.height(40.dp),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, StrokeColor),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color(0x80181818),
+        border = null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0x14FFFFFF),
             contentColor = TextPrimary,
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
@@ -1535,12 +1689,12 @@ internal fun OutlineButton(
 @Composable
 internal fun InfoRow(label: String, value: String, mono: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(0.4f))
+        Text(label, color = TextSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.4f))
         Text(
             value,
             color = TextPrimary,
             fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(0.6f),
@@ -1549,6 +1703,25 @@ internal fun InfoRow(label: String, value: String, mono: Boolean) {
 }
 
 // ---- Helpers ---------------------------------------------------------------
+
+/** Subtle desktop-style `active:scale-95` feedback for custom tappable rows. */
+private fun Modifier.pressable(onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "press-scale",
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }.clickable(
+        interactionSource = interaction,
+        indication = LocalIndication.current,
+        onClick = onClick,
+    )
+}
 
 private fun formatDuration(ms: Long): String {
     val totalSeconds = ms / 1000
@@ -1597,3 +1770,4 @@ internal fun humanBytes(n: Long): String {
     }
     return String.format(Locale.US, "%.1f %s", value, units[index])
 }
+

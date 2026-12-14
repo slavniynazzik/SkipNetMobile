@@ -51,6 +51,7 @@ class DpiVpnService : VpnService() {
     @Volatile private var starting = false
     @Volatile private var destroyed = false
     private var lastStats = DpiStatsSnapshot()
+    @Volatile private var activePort = 0
 
     private val statsTicker = object : Runnable {
         override fun run() {
@@ -141,6 +142,7 @@ class DpiVpnService : VpnService() {
             }
 
             val chosenPort = startCiadpiWithRetry()
+            activePort = chosenPort
             if (destroyed) {
                 ciadpi?.stop()
                 ciadpi = null
@@ -225,6 +227,7 @@ class DpiVpnService : VpnService() {
         ciadpi = null
         tun?.close()
         tun = null
+        activePort = 0
         DpiController.setStatus(EngineState.STOPPED, "DPI-VPN выключен")
         if (wasActive) DpiController.addLog(LogLevel.INFO, "DPI-VPN остановлен")
         foregroundStarted = false
@@ -309,11 +312,25 @@ class DpiVpnService : VpnService() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (running) {
+            val profile = DpiController.preset().title
+            val details = buildString {
+                appendLine("DPI-VPN работает для всех приложений.")
+                appendLine("Профиль: $profile")
+                if (activePort > 0) appendLine("Туннель: $TUN_IPV4/$TUN_PREFIX · порт $activePort")
+                appendLine(
+                    "Трафик: ↑ ${humanBytes(lastStats.txBytes)} · ↓ ${humanBytes(lastStats.rxBytes)}",
+                )
+                appendLine("Пакеты: TX ${lastStats.txPackets} · RX ${lastStats.rxPackets}")
+                append("Telegram-прокси работает независимо.")
+            }
             builder.setSubText(
                 "↑ ${humanBytes(lastStats.txBytes)} · ↓ ${humanBytes(lastStats.rxBytes)}"
             )
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(details))
             builder.addAction(0, "Перезапустить", restartIntent)
             builder.addAction(0, "Остановить", stopIntent)
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         }
         return builder.build()
     }

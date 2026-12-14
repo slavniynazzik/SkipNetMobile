@@ -1,6 +1,5 @@
-package com.skipnet.mobile.ui
+﻿package com.skipnet.mobile.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,9 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -178,34 +182,32 @@ private fun DpiProfileCard(running: Boolean) {
         )
 
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = {
-                    val result = DpiController.saveProfile(
-                        preset = preset,
-                        customArgsText = customText,
-                        useCustomArgs = useCustom,
-                        debugLogs = debug,
-                    )
-                    messageIsError = result.isFailure
-                    message = result.fold(
-                        onSuccess = {
-                            if (running) "Сохранено. Перезапустите DPI-VPN, чтобы применить."
-                            else "Сохранено"
-                        },
-                        onFailure = { it.message ?: "Некорректные аргументы" },
-                    )
-                },
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TextPrimary,
-                    contentColor = Color(0xFF0A0A0A),
-                ),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
-                modifier = Modifier.height(42.dp),
-            ) {
-                Text("Сохранить профиль", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+        Button(
+            onClick = {
+                val result = DpiController.saveProfile(
+                    preset = preset,
+                    customArgsText = customText,
+                    useCustomArgs = useCustom,
+                    debugLogs = debug,
+                )
+                messageIsError = result.isFailure
+                message = result.fold(
+                    onSuccess = {
+                        if (running) "Сохранено. Перезапустите DPI-VPN, чтобы применить."
+                        else "Сохранено"
+                    },
+                    onFailure = { it.message ?: "Некорректные аргументы" },
+                )
+            },
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TextPrimary,
+                contentColor = Color(0xFF0A0A0A),
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+        ) {
+            Text("Сохранить профиль", style = MaterialTheme.typography.labelLarge)
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
@@ -220,14 +222,20 @@ private fun DpiProfileCard(running: Boolean) {
 
 @Composable
 private fun PresetRow(preset: DpiPreset, selected: Boolean, onClick: () -> Unit) {
+    val background by animateColorAsState(
+        targetValue = if (selected) Color(0x1F4CD47D) else Color(0x0FFFFFFF),
+        animationSpec = tween(220),
+        label = "preset-background",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (selected) GreenBright else StrokeColor,
+        animationSpec = tween(220),
+        label = "preset-dot",
+    )
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) Color(0x1F4CD47D) else Color(0x0FFFFFFF),
-        border = BorderStroke(
-            1.dp,
-            if (selected) GreenBright.copy(alpha = 0.55f) else CardBorder,
-        ),
+        color = background,
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -237,15 +245,14 @@ private fun PresetRow(preset: DpiPreset, selected: Boolean, onClick: () -> Unit)
                 Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(if (selected) GreenBright else StrokeColor)
+                    .background(dotColor)
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     preset.title,
                     color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -254,6 +261,15 @@ private fun PresetRow(preset: DpiPreset, selected: Boolean, onClick: () -> Unit)
                     preset.description,
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (selected) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = GreenBright,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -285,13 +301,18 @@ private fun DpiStatsCard(stats: DpiStatsSnapshot) {
 @Composable
 private fun DpiStatItem(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(label, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            label,
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.height(2.dp))
         Text(
             value,
             color = TextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -331,14 +352,15 @@ private fun DpiEventRow(entry: LogEntry) {
             time,
             color = TextTertiary,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.width(8.dp))
         Text(
             entry.message,
             color = TextPrimary.copy(alpha = 0.9f),
-            style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+            style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
         )
     }
 }
+
