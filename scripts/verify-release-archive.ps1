@@ -149,7 +149,7 @@ else {
         if ($hasNative) { $required += 'app/src/main/cpp/Android.mk' }
         if ($manifest -and @($manifest.submodules | Where-Object { $_ }).Count -gt 0) {
             $required += @(
-                'third_party/byedpi/src/main.c',
+                'third_party/byedpi/main.c',
                 'third_party/byedpi/LICENSE',
                 'third_party/hev-socks5-tunnel/src/hev-main.c',
                 'third_party/hev-socks5-tunnel/third-part/hev-task-system/Makefile'
