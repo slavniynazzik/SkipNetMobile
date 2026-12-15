@@ -1,4 +1,4 @@
-﻿package com.skipnet.mobile.ui
+package com.skipnet.mobile.ui
 
 import android.app.Activity
 import android.content.Intent
@@ -28,7 +28,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -154,7 +153,6 @@ internal val GreenBright = Color(0xFF4CD47D)
 private val GreenDeep = Color(0xFF1B8C49)
 private val GradStartOn = Color(0xFF63E391)
 private val GradEndOn = Color(0xFF26B35C)
-private val OffStroke = Color(0xFFB05948)
 private val GradStartOff = Color(0xFFE6664F)
 private val GradEndOff = Color(0xFF83352A)
 internal val Amber = Color(0xFFE5A93D)
@@ -661,15 +659,6 @@ private fun ModePowerCard(
     statusText: String,
     onToggle: () -> Unit,
 ) {
-    val cardColor by animateColorAsState(
-        targetValue = when {
-            running -> Color(0x2426B35C)
-            error -> Color(0x1FF2635A)
-            else -> Color(0x0DFFFFFF)
-        },
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "mode-card-color",
-    )
     val statusColor = when {
         error -> Red
         running -> GreenBright
@@ -680,7 +669,7 @@ private fun ModePowerCard(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        color = cardColor,
+        color = Color.Transparent,
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 14.dp),
@@ -807,7 +796,6 @@ private fun ModePowerButton(
         label = "power-press",
     )
     val accent = if (running) GreenBright else GradStartOff
-    val borderColor = if (running) GreenBright else OffStroke
 
     Box(Modifier.size(diameter * 1.26f), contentAlignment = Alignment.Center) {
         // Soft radial halo, matching the desktop power-disc backdrop blur.
@@ -842,7 +830,6 @@ private fun ModePowerButton(
                         ),
                     )
                 }
-                .border(2.dp, borderColor, CircleShape)
                 .clickable(
                     interactionSource = interaction,
                     indication = LocalIndication.current,
