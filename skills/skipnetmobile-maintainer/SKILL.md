@@ -47,8 +47,9 @@ core/src/main/kotlin/com/skipnet/mobile/core/   pure protocol/transport engine
   dpi/DpiArgsBuilder.kt  safe ciadpi argv + forbidden-flag validation
 app/src/main/kotlin/com/skipnet/mobile/
   ProxyController.kt  SharedPreferences, engine lifecycle, CF domain refresh
-  ProxyService.kt     Telegram foreground service, notification, 2 s stats
-  dpi/DpiVpnService.kt  VpnService, TUN, worker thread, DPI notification
+  ProxyService.kt     Telegram foreground service, shared notification, 2 s stats
+  ServiceNotifications.kt  one foreground notification shared by both engines
+  dpi/DpiVpnService.kt  VpnService, TUN, worker thread, shared notification
   dpi/DpiController.kt  independent DPI state flow, preferences, logs
   dpi/CiadpiProcess.kt  ciadpi child process without a shell
   dpi/HevTunnel.kt      Kotlin wrapper for the JNI bridge
@@ -89,11 +90,16 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 - **Implementation:** `ProxyService` is `exported="false"`,
   `foregroundServiceType="special_use"`, uses immutable `PendingIntent`s and
   checks `POST_NOTIFICATIONS` before refreshing an existing notification.
-  Actions are «Перезапустить» and «Остановить»; «Принято / Отдано» refresh
-  every 2 s. `startForeground` must run before long work.
-- **Example:** after a settings-driven restart, call
-  `refreshServiceNotification()` even when the engine failed to start, so the
-  shade never shows a stale state.
+  Both engines publish one shared notification through `ServiceNotifications`
+  (single id/channel): each service calls `startForeground` once, then
+  `ServiceNotifications.publish()`. On stop a service clears its state, calls
+  `stopForeground(STOP_FOREGROUND_DETACH)` and republishes, so the other mode
+  keeps the shade entry. Actions are «Перезапустить» and «Остановить» for one
+  mode, «Стоп Telegram» / «Стоп DPI-VPN» when both run. Stats refresh every
+  2 s. `startForeground` must run before long work.
+- **Example:** stopping Telegram while DPI-VPN runs must leave exactly one
+  SkipNet notification with the DPI-VPN summary; stopping the last mode cancels
+  the notification.
 
 ### Pattern 4: Security-by-default for a loopback listener
 
@@ -192,10 +198,11 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
   with single-line title/subtitle/status. The `[ Telegram ] [ DPI-VPN ]`
   segmented control only selects details; it must not call `toggle`.
 - **Example:** `DpiVpnService.ACTION_STOP` stops only the TUN, `ciadpi` and its
-  notification; `ProxyService` is untouched. Both foreground notifications use
-  the SkipNet logo silhouette (`drawable-xxxhdpi/ic_stat_skipnet.png`, white
-  alpha mask generated from `logo.png`) and a `BigTextStyle` expanded view with
-  address/port, profile, connections, traffic and packet counters.
+  half of the shared notification; `ProxyService` is untouched. The single
+  notification uses the SkipNet logo silhouette
+  (`drawable-xxxhdpi/ic_stat_skipnet.png`, white alpha mask generated from
+  `logo.png`) and a compact `BigTextStyle` expanded view with one status line
+  and one ↑/↓ traffic line per active mode.
 
 ### Pattern 12: DPI argv and VpnService safety
 
@@ -261,8 +268,8 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 5. **Use Russian for user-facing text and log lines**, English for identifiers.
 6. **Verify on a real device when attached:** install the signed release with
    `adb install -r`, start/stop each mode independently, check Telegram traffic
-   and DPI-VPN connectivity, confirm both notifications and that one mode does
-   not stop the other.
+   and DPI-VPN connectivity, confirm both modes share exactly one notification
+   and that one mode does not stop the other.
 7. **Update screenshots after UI changes** (`docs/screenshots/*.png`) because
    the README embeds them.
 8. **Do not regress the white icon or the 45 % glyph** — it was an explicit

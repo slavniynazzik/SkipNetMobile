@@ -80,7 +80,7 @@
     },
     {
       "trigger": "Editing the foreground service or notifications",
-      "action": "Keep the service exported=false with foregroundServiceType special_use, use immutable PendingIntents, check POST_NOTIFICATIONS before refreshing, and provide Restart and Stop actions plus 2-second stats.",
+      "action": "Keep both services exported=false with foregroundServiceType special_use, use immutable PendingIntents, check POST_NOTIFICATIONS before refreshing, and publish through ServiceNotifications so the shade always has exactly one SkipNet entry. Provide Restart and Stop actions plus 2-second stats.",
       "confidence": 0.9,
       "source": "git-history-analysis"
     },
@@ -92,7 +92,7 @@
     },
     {
       "trigger": "Touching DPI-VPN state, services or dashboard cards",
-      "action": "Keep Telegram and DPI-VPN fully independent: separate StateFlows, services, notifications, buttons and timers. The Telegram/DPI-VPN detail tabs only switch displayed information and must never toggle a mode.",
+      "action": "Keep Telegram and DPI-VPN fully independent: separate StateFlows, services, buttons and timers, with one shared foreground notification whose text reflects active modes. The Telegram/DPI-VPN detail tabs only switch displayed information and must never toggle a mode.",
       "confidence": 0.96,
       "source": "v1.1.0-design"
     },

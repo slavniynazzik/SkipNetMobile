@@ -1,31 +1,20 @@
 package com.skipnet.mobile.dpi
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
-import com.skipnet.mobile.MainActivity
-import com.skipnet.mobile.R
+import com.skipnet.mobile.ServiceNotifications
 import com.skipnet.mobile.core.EngineState
 import com.skipnet.mobile.core.LogLevel
 import com.skipnet.mobile.core.dpi.DpiStatsSnapshot
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -61,7 +50,7 @@ class DpiVpnService : VpnService() {
                 EngineState.RUNNING,
                 "DPI-VPN работает · ${DpiController.preset().title}",
             )
-            refreshNotification()
+            publishDpiState(running = true)
             handler.postDelayed(this, STATS_INTERVAL_MS)
         }
     }
@@ -69,7 +58,7 @@ class DpiVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         DpiController.init(this)
-        createChannel()
+        ServiceNotifications.ensureChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,13 +72,13 @@ class DpiVpnService : VpnService() {
                 return START_STICKY
             }
             ACTION_REFRESH -> {
-                if (tun != null) refreshNotification()
+                if (tun != null) publishDpiState(running = true)
                 return START_STICKY
             }
             ACTION_START, null -> {
                 // startForegroundService() must reach startForeground() quickly,
                 // before the single worker thread picks up the heavy work.
-                startForegroundCompat(buildNotification("Запуск DPI-VPN…", running = false))
+                publishDpiState(running = false)
                 worker.execute { startTunnel() }
             }
         }
@@ -122,6 +111,8 @@ class DpiVpnService : VpnService() {
         if (DpiController.isRunning()) {
             DpiController.setStatus(EngineState.STOPPED, "DPI-VPN выключен")
         }
+        ServiceNotifications.setDpi(null)
+        ServiceNotifications.publish(this)
         super.onDestroy()
     }
 
@@ -132,7 +123,7 @@ class DpiVpnService : VpnService() {
         if (tun != null || starting) return
         starting = true
 
-        startForegroundCompat(buildNotification("Запуск DPI-VPN…", running = false))
+        publishDpiState(running = false)
         DpiController.setStatus(EngineState.STARTING, "Запуск DPI-VPN…")
         DpiController.addLog(LogLevel.INFO, "Запуск DPI-VPN")
 
@@ -191,7 +182,7 @@ class DpiVpnService : VpnService() {
             DpiController.addLog(LogLevel.INFO, "DPI-VPN запущен: 127.0.0.1:$chosenPort")
             starting = false
             scheduleStats()
-            refreshNotification()
+            publishDpiState(running = true)
         } catch (t: Throwable) {
             if (destroyed) {
                 starting = false
@@ -212,9 +203,14 @@ class DpiVpnService : VpnService() {
         ciadpi = null
         tun?.close()
         tun = null
-        foregroundStarted = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+        ServiceNotifications.setDpi(null)
+        if (foregroundStarted) {
+            // Leave the shared notification for the Telegram proxy if it is
+            // still running; publish() below then rewrites or cancels it.
+            stopForeground(STOP_FOREGROUND_DETACH)
+            foregroundStarted = false
+        }
+        ServiceNotifications.publish(this)
         stopSelf()
     }
 
@@ -230,10 +226,15 @@ class DpiVpnService : VpnService() {
         activePort = 0
         DpiController.setStatus(EngineState.STOPPED, "DPI-VPN выключен")
         if (wasActive) DpiController.addLog(LogLevel.INFO, "DPI-VPN остановлен")
-        foregroundStarted = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
         if (stopService) {
-            NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+            ServiceNotifications.setDpi(null)
+            if (foregroundStarted) {
+                // Detach instead of remove: Telegram may still be running and
+                // showing the same shared notification.
+                stopForeground(STOP_FOREGROUND_DETACH)
+                foregroundStarted = false
+            }
+            ServiceNotifications.publish(this)
             stopSelf()
         }
     }
@@ -248,91 +249,33 @@ class DpiVpnService : VpnService() {
         handler.postDelayed(statsTicker, STATS_INTERVAL_MS)
     }
 
-    private fun refreshNotification() {
-        if (tun == null) return
-        publishNotification(buildNotification("DPI-VPN работает", running = true))
+    private fun publishDpiState(running: Boolean) {
+        ServiceNotifications.setDpi(
+            ServiceNotifications.DpiState(
+                running = running,
+                txBytes = lastStats.txBytes,
+                rxBytes = lastStats.rxBytes,
+            ),
+        )
+        pushForeground()
     }
 
-    private fun publishNotification(notification: Notification) {
-        startForegroundCompat(notification)
-        if (Build.VERSION.SDK_INT >= 33) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-        try {
-            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
-        } catch (_: SecurityException) {
-        }
-    }
-
-    private fun startForegroundCompat(notification: Notification) {
+    private fun pushForeground() {
         if (!foregroundStarted) {
+            val notification = ServiceNotifications.build(this)
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(
+                    ServiceNotifications.NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(ServiceNotifications.NOTIFICATION_ID, notification)
             }
             foregroundStarted = true
-        }
-    }
-
-    private fun buildNotification(text: String, running: Boolean): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            10,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val stopIntent = PendingIntent.getService(
-            this,
-            11,
-            Intent(this, DpiVpnService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val restartIntent = PendingIntent.getService(
-            this,
-            12,
-            Intent(this, DpiVpnService::class.java).setAction(ACTION_RESTART),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_skipnet)
-            .setContentTitle("SkipNetMobile · DPI-VPN")
-            .setContentText(text)
-            .setContentIntent(openIntent)
-            .setOngoing(running)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (running) {
-            val profile = DpiController.preset().title
-            val details = buildString {
-                appendLine("DPI-VPN работает для всех приложений.")
-                appendLine("Профиль: $profile")
-                if (activePort > 0) appendLine("Туннель: $TUN_IPV4/$TUN_PREFIX · порт $activePort")
-                appendLine(
-                    "Трафик: ↑ ${humanBytes(lastStats.txBytes)} · ↓ ${humanBytes(lastStats.rxBytes)}",
-                )
-                appendLine("Пакеты: TX ${lastStats.txPackets} · RX ${lastStats.rxPackets}")
-                append("Telegram-прокси работает независимо.")
-            }
-            builder.setSubText(
-                "↑ ${humanBytes(lastStats.txBytes)} · ↓ ${humanBytes(lastStats.rxBytes)}"
-            )
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(details))
-            builder.addAction(0, "Перезапустить", restartIntent)
-            builder.addAction(0, "Остановить", stopIntent)
         } else {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            ServiceNotifications.publish(this)
         }
-        return builder.build()
     }
 
     private fun writeConfig(port: Int): File {
@@ -398,38 +341,12 @@ class DpiVpnService : VpnService() {
         }
     }
 
-    private fun createChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "SkipNetMobile DPI-VPN",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = "Локальный обход DPI для всех приложений"
-            setShowBadge(false)
-        }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
-
-    private fun humanBytes(n: Long): String {
-        if (n < 1024) return "$n B"
-        val units = arrayOf("KB", "MB", "GB", "TB")
-        var value = n.toDouble()
-        var index = -1
-        while (value >= 1024 && index < units.lastIndex) {
-            value /= 1024
-            index++
-        }
-        return String.format(Locale.US, "%.1f %s", value, units[index])
-    }
-
     companion object {
         const val ACTION_START = "com.skipnet.mobile.dpi.action.START"
         const val ACTION_STOP = "com.skipnet.mobile.dpi.action.STOP"
         const val ACTION_RESTART = "com.skipnet.mobile.dpi.action.RESTART"
         const val ACTION_REFRESH = "com.skipnet.mobile.dpi.action.REFRESH"
 
-        private const val CHANNEL_ID = "skipnet_dpi"
-        private const val NOTIFICATION_ID = 1444
         private const val PORT_ATTEMPTS = 3
         private const val STATS_INTERVAL_MS = 2_000L
 
