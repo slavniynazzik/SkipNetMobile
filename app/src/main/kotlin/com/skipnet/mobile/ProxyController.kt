@@ -21,10 +21,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class LogSource {
+    TELEGRAM,
+    DPI,
+}
+
 data class LogEntry(
     val time: Long,
     val level: LogLevel,
     val message: String,
+    val source: LogSource = LogSource.TELEGRAM,
 )
 
 /**

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -116,6 +119,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.skipnet.mobile.BuildConfig
 import com.skipnet.mobile.LogEntry
+import com.skipnet.mobile.LogSource
 import com.skipnet.mobile.ProxyController
 import com.skipnet.mobile.ProxyService
 import com.skipnet.mobile.R
@@ -743,6 +747,7 @@ private fun ConnectionCard(
     onToggleSecret: () -> Unit,
     onCopyLink: () -> Unit,
     onOpenTelegram: () -> Unit,
+    onRegenerate: () -> Unit,
 ) {
     val displayLink = if (showSecret) {
         config.telegramLink()
@@ -765,6 +770,7 @@ private fun ConnectionCard(
                 onClick = onToggleSecret,
             )
             IconToolButton(Icons.Outlined.ContentCopy, "Копировать ссылку", onCopyLink)
+            IconToolButton(Icons.Outlined.Refresh, "Новый секрет", onRegenerate)
         }
         Spacer(Modifier.height(12.dp))
         Button(
@@ -804,44 +810,6 @@ internal fun IconToolButton(icon: ImageVector, description: String, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = FieldBg,
-        border = BorderStroke(1.dp, FieldBorder),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (show) secret else SecretMask,
-                color = TextPrimary,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onToggle)
-                    .padding(9.dp),
-            ) {
-                Icon(
-                    if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = if (show) "Скрыть секрет" else "Показать секрет",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
     }
 }
 
@@ -908,6 +876,7 @@ private fun SettingsTab(
     onOpenTelegram: () -> Unit,
 ) {
     val context = LocalContext.current
+    var section by rememberSaveable { mutableIntStateOf(0) }
     var portText by remember(config) { mutableStateOf(config.port.toString()) }
     var cf by remember(config) { mutableStateOf(config.fallbackCf) }
     var tcp by remember(config) { mutableStateOf(config.fallbackTcp) }
@@ -918,208 +887,288 @@ private fun SettingsTab(
     var domainStatus by remember { mutableStateOf(ProxyController.cfDomainsSummary()) }
     var domainsRefreshing by remember { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
+    var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmRegen by remember { mutableStateOf(false) }
 
-    Column(
-        modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Spacer(Modifier.height(4.dp))
-        ConnectionCard(
-            config = config,
-            showSecret = showSecret,
-            onToggleSecret = { showSecret = !showSecret },
-            onCopyLink = onCopyLink,
-            onOpenTelegram = onOpenTelegram,
-        )
-
-        CardBox {
-            CardTitle("Прокси")
-            Spacer(Modifier.height(14.dp))
-            FieldLabel("Хост")
-            Spacer(Modifier.height(6.dp))
-            MonoField("127.0.0.1")
-            Spacer(Modifier.height(14.dp))
-            DarkTextField(
-                value = portText,
-                onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                label = "Порт",
-                keyboardType = KeyboardType.Number,
-                mono = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Порт должен совпадать с портом в ссылке Telegram.",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        CardBox {
-            CardTitle("Маршруты")
-            Spacer(Modifier.height(6.dp))
-            SwitchRow(
-                title = "Cloudflare fallback",
-                subtitle = "Пробовать CF WebSocket, если прямой WS недоступен",
-                checked = cf,
-                onCheckedChange = { cf = it },
-            )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
-            SwitchRow(
-                title = "TCP fallback",
-                subtitle = "Прямое TCP-подключение к DC Telegram",
-                checked = tcp,
-                onCheckedChange = { tcp = it },
-            )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
-            SwitchRow(
-                title = "Пул WebSocket",
-                subtitle = "Держать до 4 готовых прямых WS на каждый DC и медиа",
-                checked = pool,
-                onCheckedChange = { pool = it },
-            )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
-            SwitchRow(
-                title = "Отладочные логи",
-                subtitle = "Подробные сообщения о соединениях",
-                checked = debug,
-                onCheckedChange = { debug = it },
-            )
-        }
-
-        CardBox {
-            CardTitle("CF-домены")
-            Spacer(Modifier.height(14.dp))
-            DarkTextField(
-                value = cfDomains,
-                onValueChange = { cfDomains = it },
-                label = "Свои домены (по одному в строке)",
-                singleLine = false,
-                minLines = 3,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Пусто — используется встроенный список. Домены должны быть проксированы через Cloudflare.",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(domainStatus, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(10.dp))
-            SoftButton(
-                onClick = {
-                    if (domainsRefreshing) return@SoftButton
-                    domainsRefreshing = true
-                    ProxyController.refreshCfDomains { result ->
-                        Handler(Looper.getMainLooper()).post {
-                            domainsRefreshing = false
-                            domainStatus = ProxyController.cfDomainsSummary()
-                            val message = result.fold(
-                                onSuccess = { count -> "Обновлено: $count доменов" },
-                                onFailure = { "Не удалось обновить список" },
-                            )
-                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-            ) {
-                if (domainsRefreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = TextSecondary,
-                    )
-                } else {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(if (domainsRefreshing) "Обновляю…" else "Обновить из GitHub")
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SegmentChip("Telegram", active = section == 0, modifier = Modifier.weight(1f)) {
+                section = 0
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Список обновляется автоматически раз в сутки при запуске прокси.",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
+            SegmentChip("DPI-VPN", active = section == 1, modifier = Modifier.weight(1f)) {
+                section = 1
+            }
         }
 
-        CardBox {
-            CardTitle("Cloudflare Worker")
-            Spacer(Modifier.height(14.dp))
-            DarkTextField(
-                value = workerDomains,
-                onValueChange = { workerDomains = it },
-                label = "Домены Worker (по одному в строке)",
-                singleLine = false,
-                minLines = 2,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Необязательно. Свой Worker помогает, когда публичные CF-домены заблокированы: прокси подключается к Worker, а тот — к серверам Telegram. Код Worker-а есть в README.",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (section == 0) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ConnectionCard(
+                    config = config,
+                    showSecret = showSecret,
+                    onToggleSecret = { showSecret = !showSecret },
+                    onCopyLink = onCopyLink,
+                    onOpenTelegram = onOpenTelegram,
+                    onRegenerate = { confirmRegen = true },
+                )
+
+                CardBox {
+                    CardTitle("Порт прокси")
+                    Spacer(Modifier.height(14.dp))
+                    DarkTextField(
+                        value = portText,
+                        onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                        label = "Порт",
+                        keyboardType = KeyboardType.Number,
+                        mono = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Слушает 127.0.0.1. Порт должен совпадать с портом в ссылке Telegram.",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                CardBox {
+                    CardTitle("Маршруты")
+                    Spacer(Modifier.height(6.dp))
+                    SwitchRow(
+                        title = "Cloudflare fallback",
+                        subtitle = "Пробовать CF WebSocket, если прямой WS недоступен",
+                        checked = cf,
+                        onCheckedChange = { cf = it },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
+                    SwitchRow(
+                        title = "TCP fallback",
+                        subtitle = "Прямое TCP-подключение к DC Telegram",
+                        checked = tcp,
+                        onCheckedChange = { tcp = it },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
+                    SwitchRow(
+                        title = "Пул WebSocket",
+                        subtitle = "Держать до 4 готовых прямых WS на каждый DC и медиа",
+                        checked = pool,
+                        onCheckedChange = { pool = it },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CardBorder)
+                    SwitchRow(
+                        title = "Отладочные логи",
+                        subtitle = "Подробные сообщения о соединениях",
+                        checked = debug,
+                        onCheckedChange = { debug = it },
+                    )
+                }
+
+                CollapsibleSettingsCard(
+                    title = "Cloudflare",
+                    subtitle = "CF-домены и свой Worker",
+                    expanded = advancedOpen,
+                    onToggle = { advancedOpen = !advancedOpen },
+                ) {
+                    DarkTextField(
+                        value = cfDomains,
+                        onValueChange = { cfDomains = it },
+                        label = "Свои домены (по одному в строке)",
+                        singleLine = false,
+                        minLines = 3,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Пусто — используется встроенный список. Домены должны быть проксированы через Cloudflare.",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(domainStatus, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    SoftButton(
+                        onClick = {
+                            if (domainsRefreshing) return@SoftButton
+                            domainsRefreshing = true
+                            ProxyController.refreshCfDomains { result ->
+                                Handler(Looper.getMainLooper()).post {
+                                    domainsRefreshing = false
+                                    domainStatus = ProxyController.cfDomainsSummary()
+                                    val message = result.fold(
+                                        onSuccess = { count -> "Обновлено: $count доменов" },
+                                        onFailure = { "Не удалось обновить список" },
+                                    )
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    ) {
+                        if (domainsRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = TextSecondary,
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (domainsRefreshing) "Обновляю…" else "Обновить из GitHub")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Список обновляется автоматически раз в сутки при запуске прокси.",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = CardBorder)
+                    Spacer(Modifier.height(16.dp))
+                    FieldLabel("Cloudflare Worker")
+                    Spacer(Modifier.height(8.dp))
+                    DarkTextField(
+                        value = workerDomains,
+                        onValueChange = { workerDomains = it },
+                        label = "Домены Worker (по одному в строке)",
+                        singleLine = false,
+                        minLines = 2,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Необязательно. Свой Worker помогает, когда публичные CF-домены заблокированы: прокси подключается к Worker, а тот — к серверам Telegram. Код Worker-а есть в README.",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                Text(
+                    "Используется обычная dd-ссылка: Telegram подключается к 127.0.0.1, поэтому Fake TLS (ee-секрет) не нужен.",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Button(
+                    onClick = {
+                        val port = portText.toIntOrNull()
+                        if (port == null) {
+                            Toast.makeText(context, "Введите корректный порт", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        ProxyController.updateConfig(
+                            port = port,
+                            fallbackCf = cf,
+                            fallbackTcp = tcp,
+                            debugLogs = debug,
+                            cfDomainsText = cfDomains,
+                            cfWorkerText = workerDomains,
+                            poolEnabled = pool,
+                        ).onSuccess {
+                            onSaved(ProxyController.currentConfig())
+                            Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, it.message ?: "Ошибка сохранения", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TextPrimary,
+                        contentColor = Color(0xFF111111),
+                    ),
+                ) {
+                    Text("Сохранить настройки", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        } else {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+            ) {
+                Spacer(Modifier.height(4.dp))
+                DpiProfileCard(running = dpiRunning)
+                Spacer(Modifier.height(24.dp))
+            }
         }
+    }
 
-        DpiProfileCard(running = dpiRunning)
-
-        CardBox {
-            CardTitle("Секрет")
-            Spacer(Modifier.height(14.dp))
-            SecretField(config.secretHex, showSecret, onToggle = { showSecret = !showSecret })
-            Spacer(Modifier.height(12.dp))
-            SoftButton(
-                onClick = {
+    if (confirmRegen) {
+        AlertDialog(
+            onDismissRequest = { confirmRegen = false },
+            containerColor = Color(0xFF111111),
+            shape = RoundedCornerShape(16.dp),
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Новый секрет?", style = MaterialTheme.typography.titleMedium) },
+            text = { Text("Ссылка изменится, и Telegram нужно будет добавить прокси заново.", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRegen = false
                     ProxyController.regenerateSecret()
                     onSaved(ProxyController.currentConfig())
                     Toast.makeText(context, "Новый секрет создан", Toast.LENGTH_SHORT).show()
-                },
-            ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Сгенерировать новый")
+                }) { Text("Создать", color = TextPrimary, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRegen = false }) { Text("Отмена", color = TextSecondary) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleSettingsCard(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    CardBox {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pressable(onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                CardTitle(title)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "Свернуть" else "Развернуть",
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                Spacer(Modifier.height(16.dp))
+                content()
             }
         }
-
-        Button(
-            onClick = {
-                val port = portText.toIntOrNull()
-                if (port == null) {
-                    Toast.makeText(context, "Введите корректный порт", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-                ProxyController.updateConfig(
-                    port = port,
-                    fallbackCf = cf,
-                    fallbackTcp = tcp,
-                    debugLogs = debug,
-                    cfDomainsText = cfDomains,
-                    cfWorkerText = workerDomains,
-                    poolEnabled = pool,
-                ).onSuccess {
-                    onSaved(ProxyController.currentConfig())
-                    Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, it.message ?: "Ошибка сохранения", Toast.LENGTH_LONG).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(44.dp),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = TextPrimary,
-                contentColor = Color(0xFF111111),
-            ),
-        ) {
-            Text("Сохранить настройки", style = MaterialTheme.typography.labelLarge)
-        }
-
-        Text(
-            "Используется обычная dd-ссылка: Telegram подключается к 127.0.0.1, поэтому Fake TLS (ee-секрет) не нужен.",
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 24.dp),
-        )
     }
 }
 
@@ -1128,11 +1177,21 @@ private fun SettingsTab(
 @Composable
 private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
     val listState = rememberLazyListState()
-    var filter by remember { mutableStateOf("") }
-    val filtered = remember(logs, filter) {
-        if (filter.isBlank()) logs
-        else logs.filter { it.message.contains(filter, ignoreCase = true) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var sourceIndex by rememberSaveable { mutableIntStateOf(0) }
+    val filtered = remember(logs, filter, sourceIndex) {
+        val source = when (sourceIndex) {
+            1 -> LogSource.TELEGRAM
+            2 -> LogSource.DPI
+            else -> null
+        }
+        logs.filter { entry ->
+            (source == null || entry.source == source) &&
+                (filter.isBlank() || entry.message.contains(filter, ignoreCase = true))
+        }
     }
+    val telegramCount = remember(logs) { logs.count { it.source == LogSource.TELEGRAM } }
+    val dpiCount = remember(logs) { logs.count { it.source == LogSource.DPI } }
     LaunchedEffect(filtered.size) {
         if (filtered.isEmpty()) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -1156,7 +1215,31 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
                 ProxyController.clearLogs()
                 DpiController.clearLogs()
                 filter = ""
+                sourceIndex = 0
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SegmentChip(
+                label = "Все",
+                count = logs.size,
+                active = sourceIndex == 0,
+                modifier = Modifier.weight(1f),
+            ) { sourceIndex = 0 }
+            SegmentChip(
+                label = "Telegram",
+                count = telegramCount,
+                active = sourceIndex == 1,
+                modifier = Modifier.weight(1f),
+            ) { sourceIndex = 1 }
+            SegmentChip(
+                label = "DPI-VPN",
+                count = dpiCount,
+                active = sourceIndex == 2,
+                modifier = Modifier.weight(1f),
+            ) { sourceIndex = 2 }
         }
         HorizontalDivider(color = CardBorder)
         if (filtered.isEmpty()) {
@@ -1180,7 +1263,7 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (logs.isEmpty()) "Включите Telegram или DPI-VPN — события появятся здесь."
-                    else "Измените запрос или очистите фильтр.",
+                    else "Измените запрос или выберите другой фильтр.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
@@ -1193,6 +1276,46 @@ private fun LogsTab(modifier: Modifier, logs: List<LogEntry>) {
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
                 items(filtered) { entry -> LogRow(entry) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentChip(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    count: Int? = null,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = if (active) Color(0x26FFFFFF) else Color(0x0FFFFFFF),
+    ) {
+        Row(
+            Modifier
+                .pressable(onClick)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                color = if (active) TextPrimary else TextSecondary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (count != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    count.toString(),
+                    color = if (active) TextSecondary else TextTertiary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
             }
         }
     }

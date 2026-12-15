@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import com.skipnet.mobile.LogEntry
+import com.skipnet.mobile.LogSource
 import com.skipnet.mobile.core.EngineState
 import com.skipnet.mobile.core.EngineStatus
 import com.skipnet.mobile.core.LogLevel
@@ -148,7 +149,7 @@ object DpiController {
     }
 
     fun addLog(level: LogLevel, message: String) {
-        val entry = LogEntry(System.currentTimeMillis(), level, message)
+        val entry = LogEntry(System.currentTimeMillis(), level, message, LogSource.DPI)
         synchronized(logLock) {
             _logs.value = (_logs.value + entry).takeLast(MAX_LOGS)
         }

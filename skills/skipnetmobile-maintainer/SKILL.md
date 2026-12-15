@@ -198,7 +198,8 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
   with single-line title/subtitle/status, followed only by the Telegram and
   DPI-VPN statistics cards. Connection link, proxy parameters and the DPI
   profile picker live on the Settings tab; the dashboard must stay a compact
-  status/stats screen.
+  status/stats screen. Settings uses a Telegram/DPI-VPN segmented switch, a
+  collapsed Cloudflare block and a pinned save button.
 - **Example:** `DpiVpnService.ACTION_STOP` stops only the TUN, `ciadpi` and its
   half of the shared notification; `ProxyService` is untouched. The single
   notification uses the SkipNet logo silhouette
