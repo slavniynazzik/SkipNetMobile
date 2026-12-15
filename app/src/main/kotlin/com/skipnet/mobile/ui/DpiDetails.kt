@@ -34,79 +34,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.skipnet.mobile.LogEntry
-import com.skipnet.mobile.core.EngineState
-import com.skipnet.mobile.core.EngineStatus
 import com.skipnet.mobile.core.dpi.DpiPreset
 import com.skipnet.mobile.core.dpi.DpiStatsSnapshot
 import com.skipnet.mobile.dpi.DpiController
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * Details shown under the [DPI-VPN] details tab on the dashboard.
- *
- * Switching this tab never changes the running mode: it only selects which
- * information is displayed.
+ * Settings card for the DPI-VPN engine: preset selection, custom flags and
+ * debug logging. Shown on the Settings tab; changing it never starts or stops
+ * the running mode.
  */
 @Composable
-internal fun DpiDetails(
-    status: EngineStatus,
-    stats: DpiStatsSnapshot,
-    logs: List<LogEntry>,
-    running: Boolean,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        DpiOverviewCard(status, running)
-        DpiProfileCard(running)
-        DpiStatsCard(stats)
-        DpiEventsCard(logs)
-    }
-}
-
-@Composable
-private fun DpiOverviewCard(status: EngineStatus, running: Boolean) {
-    CardBox {
-        CardTitle("Режим DPI-VPN")
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Обход DPI для всех приложений на телефоне. Трафик проходит через локальный " +
-                "туннель и обрабатывается движком byedpi (MIT). Telegram-прокси при этом " +
-                "работает независимо и не отключается.",
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.height(12.dp))
-        Bullet("TUN → hev-socks5-tunnel → 127.0.0.1 → ciadpi → Интернет.")
-        Bullet("Приложение исключено из туннеля, чтобы не было петли.")
-        Bullet("Остановка DPI-VPN не влияет на Telegram и наоборот.")
-        if (status.state == EngineState.ERROR) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                status.detail,
-                color = Red,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else if (running) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                status.detail,
-                color = GreenBright,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DpiProfileCard(running: Boolean) {
+internal fun DpiProfileCard(running: Boolean) {
     var preset by remember { mutableStateOf(DpiController.preset()) }
     var customText by remember { mutableStateOf(DpiController.customArgsText()) }
     var useCustom by remember { mutableStateOf(DpiController.useCustomArgs()) }
@@ -277,7 +217,7 @@ private fun PresetRow(preset: DpiPreset, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun DpiStatsCard(stats: DpiStatsSnapshot) {
+internal fun DpiStatsCard(stats: DpiStatsSnapshot) {
     CardBox {
         CardTitle("Статистика DPI-VPN")
         Spacer(Modifier.height(14.dp))
@@ -315,51 +255,6 @@ private fun DpiStatItem(label: String, value: String, modifier: Modifier = Modif
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DpiEventsCard(logs: List<LogEntry>) {
-    CardBox {
-        CardTitle("События DPI-VPN")
-        Spacer(Modifier.height(10.dp))
-        if (logs.isEmpty()) {
-            Text(
-                "Пока пусто. Включите DPI-VPN, чтобы увидеть события.",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else {
-            val recent = logs.takeLast(8)
-            recent.forEachIndexed { index, entry ->
-                DpiEventRow(entry)
-                if (index != recent.lastIndex) {
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = CardBorder)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DpiEventRow(entry: LogEntry) {
-    val time = remember(entry.time) {
-        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.time))
-    }
-    Row(verticalAlignment = Alignment.Top) {
-        Text(
-            time,
-            color = TextTertiary,
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            entry.message,
-            color = TextPrimary.copy(alpha = 0.9f),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
         )
     }
 }

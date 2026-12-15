@@ -53,8 +53,8 @@ app/src/main/kotlin/com/skipnet/mobile/
   dpi/DpiController.kt  independent DPI state flow, preferences, logs
   dpi/CiadpiProcess.kt  ciadpi child process without a shell
   dpi/HevTunnel.kt      Kotlin wrapper for the JNI bridge
-  ui/SkipNetApp.kt    dashboard, mode cards, Telegram details, chrome
-  ui/DpiDetails.kt    DPI-VPN profile, stats and event cards
+  ui/SkipNetApp.kt    dashboard stats, mode cards, settings, chrome
+  ui/DpiDetails.kt    DPI-VPN profile card and stats card
   MainActivity.kt, SkipNetApplication.kt
 app/src/main/cpp/     Android.mk, Application.mk, skipnet_hev_jni.c
 third_party/          pinned MIT submodules: byedpi, hev-socks5-tunnel
@@ -190,13 +190,15 @@ core/src/test/kotlin/...  kotlin.test JUnit5 unit + network-gated integration
 ### Pattern 11: Two independent engines, two foreground services
 
 - **When to use:** touching `DpiController`, `DpiVpnService`, mode cards or the
-  details tabs.
+  dashboard layout.
 - **Implementation:** keep separate `StateFlow`s and separate services. Never
   call `ProxyController` from DPI code (except read-only) and never call
   `DpiController.stop` from Telegram code. The dashboard shows two equal-weight
   cards (`Modifier.weight(1f)`, `height(IntrinsicSize.Min)`, `fillMaxHeight()`)
-  with single-line title/subtitle/status. The `[ Telegram ] [ DPI-VPN ]`
-  segmented control only selects details; it must not call `toggle`.
+  with single-line title/subtitle/status, followed only by the Telegram and
+  DPI-VPN statistics cards. Connection link, proxy parameters and the DPI
+  profile picker live on the Settings tab; the dashboard must stay a compact
+  status/stats screen.
 - **Example:** `DpiVpnService.ACTION_STOP` stops only the TUN, `ciadpi` and its
   half of the shared notification; `ProxyService` is untouched. The single
   notification uses the SkipNet logo silhouette

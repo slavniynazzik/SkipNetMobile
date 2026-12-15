@@ -3,7 +3,7 @@
 Единая визуальная система Android-приложения. Источник истины — токены в
 `app/src/main/kotlin/com/skipnet/mobile/ui/SkipNetApp.kt`, типографика —
 `SkipTypography`, готовые примитивы — `CardBox`, `SoftButton`, `IconToolButton`,
-`DarkTextField`, `SwitchRow`, `DetailsTabs`.
+`DarkTextField`, `SwitchRow`.
 
 Правила синхронизированы с десктопным проектом
 [`slavniynazzik/SkipNet`](https://github.com/slavniynazzik/SkipNet)
@@ -96,8 +96,9 @@ primary — светлая заливка, secondary/soft — `Color(0x14FFFFFF)
 - `DarkTextField` / `MonoField` / `SecretField` — `FieldBg`, граница
   `FieldBorder`, радиус 10, минимум 44 dp.
 - `SwitchRow` — заголовок `labelLarge`, подпись `bodySmall`, справа `Switch`.
-- `DetailsTabs` — сегмент-контрол без границ, активный сегмент
-  `Color(0x26FFFFFF)` с анимацией 220 мс; переключает только информацию.
+- Главная — только две `ModePowerCard` и карточки статистики Telegram и
+  DPI-VPN. Ссылка подключения, параметры и профиль обхода находятся в
+  «Настройках»; на главной нет вкладок сведений.
 - `ModePowerCard` — без границ и без прямоугольной подложки; состояние
   передаётся цветом статус-точки, текста и самого круглого power-диска.
   У диска нет обводки.

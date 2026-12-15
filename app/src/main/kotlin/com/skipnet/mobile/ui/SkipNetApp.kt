@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -63,7 +62,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,7 +72,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -285,12 +282,6 @@ fun SkipNetApp() {
             Toast.makeText(context, "Telegram не найден. Ссылка скопирована.", Toast.LENGTH_LONG).show()
         }
     }
-    val regenerateSecret: () -> Unit = {
-        ProxyController.regenerateSecret()
-        config = ProxyController.currentConfig()
-        Toast.makeText(context, "Новый секрет создан. Переподключите Telegram.", Toast.LENGTH_LONG).show()
-    }
-
     val vpnPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -324,12 +315,10 @@ fun SkipNetApp() {
                 when (target) {
                     0 -> DashboardTab(
                         modifier = Modifier.fillMaxSize(),
-                        config = config,
                         status = status,
                         stats = stats,
                         dpiStatus = dpiStatus,
                         dpiStats = dpiStats,
-                        dpiLogs = dpiLogs,
                         running = running,
                         starting = status.state == EngineState.STARTING,
                         dpiRunning = dpiRunning,
@@ -338,14 +327,14 @@ fun SkipNetApp() {
                         dpiTimerText = dpiTimerText,
                         onToggle = toggleProxy,
                         onToggleDpi = toggleDpi,
-                        onCopyLink = copyLink,
-                        onOpenTelegram = openTelegram,
-                        onRegenerateSecret = regenerateSecret,
                     )
                     1 -> SettingsTab(
                         modifier = Modifier.fillMaxSize(),
                         config = config,
+                        dpiRunning = dpiRunning,
                         onSaved = { config = it },
+                        onCopyLink = copyLink,
+                        onOpenTelegram = openTelegram,
                     )
                     2 -> LogsTab(
                         modifier = Modifier.fillMaxSize(),
@@ -527,12 +516,10 @@ private fun NavItem(icon: ImageVector, label: String, active: Boolean, modifier:
 @Composable
 private fun DashboardTab(
     modifier: Modifier,
-    config: ProxyConfig,
     status: EngineStatus,
     stats: StatsSnapshot,
     dpiStatus: EngineStatus,
     dpiStats: DpiStatsSnapshot,
-    dpiLogs: List<LogEntry>,
     running: Boolean,
     starting: Boolean,
     dpiRunning: Boolean,
@@ -541,14 +528,7 @@ private fun DashboardTab(
     dpiTimerText: String,
     onToggle: () -> Unit,
     onToggleDpi: () -> Unit,
-    onCopyLink: () -> Unit,
-    onOpenTelegram: () -> Unit,
-    onRegenerateSecret: () -> Unit,
 ) {
-    var showSecret by remember { mutableStateOf(false) }
-    var confirmRegen by remember { mutableStateOf(false) }
-    var detailTab by rememberSaveable { mutableIntStateOf(0) }
-
     Column(
         modifier
             .verticalScroll(rememberScrollState())
@@ -581,70 +561,9 @@ private fun DashboardTab(
                 onToggle = onToggleDpi,
             )
         }
-        Text(
-            "Режимы работают независимо — можно включить оба.",
-            color = TextTertiary,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DetailsTabs(selected = detailTab, onSelect = { detailTab = it })
-        AnimatedContent(
-            targetState = detailTab,
-            transitionSpec = {
-                (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.99f, animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
-                    (fadeOut(tween(140)) +
-                        scaleOut(targetScale = 0.995f, animationSpec = tween(140)))
-            },
-            label = "details-transition",
-        ) { target ->
-            BlurIn(key = target, fillMaxSize = false) {
-                if (target == 0) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ConnectionCard(
-                            config = config,
-                            showSecret = showSecret,
-                            onToggleSecret = { showSecret = !showSecret },
-                            onCopyLink = onCopyLink,
-                            onOpenTelegram = onOpenTelegram,
-                            onRegenerate = { confirmRegen = true },
-                        )
-                        DashboardParamsCard(config, showSecret, onToggleSecret = { showSecret = !showSecret })
-                        StatsCard(stats)
-                    }
-                } else {
-                    DpiDetails(
-                        status = dpiStatus,
-                        stats = dpiStats,
-                        logs = dpiLogs,
-                        running = dpiRunning,
-                    )
-                }
-            }
-        }
+        StatsCard(stats)
+        DpiStatsCard(dpiStats)
         Spacer(Modifier.height(4.dp))
-    }
-
-    if (confirmRegen) {
-        AlertDialog(
-            onDismissRequest = { confirmRegen = false },
-            containerColor = Color(0xFF111111),
-            shape = RoundedCornerShape(16.dp),
-            titleContentColor = TextPrimary,
-            textContentColor = TextSecondary,
-            title = { Text("Новый секрет?", style = MaterialTheme.typography.titleMedium) },
-            text = { Text("Ссылка изменится, и Telegram нужно будет добавить прокси заново.", style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRegen = false
-                    onRegenerateSecret()
-                }) { Text("Создать", color = TextPrimary, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRegen = false }) { Text("Отмена", color = TextSecondary) }
-            },
-        )
     }
 }
 
@@ -723,49 +642,6 @@ private fun ModePowerCard(
 }
 
 @Composable
-private fun DetailsTabs(selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x1AFFFFFF))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        DetailsTab("Telegram", selected == 0, Modifier.weight(1f)) { onSelect(0) }
-        DetailsTab("DPI-VPN", selected == 1, Modifier.weight(1f)) { onSelect(1) }
-    }
-}
-
-@Composable
-private fun DetailsTab(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val background by animateColorAsState(
-        targetValue = if (active) Color(0x26FFFFFF) else Color.Transparent,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "tab-background",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (active) TextPrimary else TextSecondary,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "tab-content-color",
-    )
-    Box(
-        modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(background)
-            .pressable(onClick)
-            .padding(vertical = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = contentColor,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
-    }
-}
-
 private fun modeStatusText(status: EngineStatus, timer: String): String = when {
     status.state == EngineState.STARTING -> "Запуск…"
     status.state == EngineState.RUNNING -> if (timer.isBlank()) "Работает" else "Работает · $timer"
@@ -867,7 +743,6 @@ private fun ConnectionCard(
     onToggleSecret: () -> Unit,
     onCopyLink: () -> Unit,
     onOpenTelegram: () -> Unit,
-    onRegenerate: () -> Unit,
 ) {
     val displayLink = if (showSecret) {
         config.telegramLink()
@@ -890,7 +765,6 @@ private fun ConnectionCard(
                 onClick = onToggleSecret,
             )
             IconToolButton(Icons.Outlined.ContentCopy, "Копировать ссылку", onCopyLink)
-            IconToolButton(Icons.Outlined.Refresh, "Новый секрет", onRegenerate)
         }
         Spacer(Modifier.height(12.dp))
         Button(
@@ -930,30 +804,6 @@ internal fun IconToolButton(icon: ImageVector, description: String, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun DashboardParamsCard(config: ProxyConfig, showSecret: Boolean, onToggleSecret: () -> Unit) {
-    CardBox {
-        CardTitle("Параметры")
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                FieldLabel("Хост")
-                Spacer(Modifier.height(6.dp))
-                MonoField(config.host)
-            }
-            Column(Modifier.weight(1f)) {
-                FieldLabel("Порт")
-                Spacer(Modifier.height(6.dp))
-                MonoField(config.port.toString())
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        FieldLabel("Секретный ключ (32-hex MTProto)")
-        Spacer(Modifier.height(6.dp))
-        SecretField(config.secretHex, showSecret, onToggleSecret)
     }
 }
 
@@ -998,7 +848,7 @@ private fun SecretField(secret: String, show: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun StatsCard(stats: StatsSnapshot) {
     CardBox {
-        CardTitle("Статистика")
+        CardTitle("Статистика Telegram")
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StatItem("Всего подключений", stats.totalConnections.toString(), Modifier.weight(1f))
@@ -1049,7 +899,14 @@ private fun StatItem(label: String, value: String, modifier: Modifier = Modifier
 // ---- Settings tab ----------------------------------------------------------
 
 @Composable
-private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (ProxyConfig) -> Unit) {
+private fun SettingsTab(
+    modifier: Modifier,
+    config: ProxyConfig,
+    dpiRunning: Boolean,
+    onSaved: (ProxyConfig) -> Unit,
+    onCopyLink: () -> Unit,
+    onOpenTelegram: () -> Unit,
+) {
     val context = LocalContext.current
     var portText by remember(config) { mutableStateOf(config.port.toString()) }
     var cf by remember(config) { mutableStateOf(config.fallbackCf) }
@@ -1069,6 +926,14 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(Modifier.height(4.dp))
+        ConnectionCard(
+            config = config,
+            showSecret = showSecret,
+            onToggleSecret = { showSecret = !showSecret },
+            onCopyLink = onCopyLink,
+            onOpenTelegram = onOpenTelegram,
+        )
+
         CardBox {
             CardTitle("Прокси")
             Spacer(Modifier.height(14.dp))
@@ -1196,6 +1061,8 @@ private fun SettingsTab(modifier: Modifier, config: ProxyConfig, onSaved: (Proxy
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+
+        DpiProfileCard(running = dpiRunning)
 
         CardBox {
             CardTitle("Секрет")
